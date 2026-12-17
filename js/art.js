@@ -178,7 +178,6 @@ async function output() {
   const indices = layout();
   if (!indices.length || !indices.some((i) => i !== undefined))
     return say("请先选择足够的有效帧");
-  if (mode === 3) return say("视频导出开发中");
   if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
   modal(
     "导出 · " + modes[mode],
