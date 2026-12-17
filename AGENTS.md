@@ -4,7 +4,7 @@
 
 ## 最小阅读范围
 
-先读 README 和本文件。依据任务读取 docs/REQUIREMENTS.md 对应章节。改界面读 INTERACTIONS，改数据或缓存读 ARCHITECTURE 与 DATA，部署读 PAGES，验收读 QA。index.html 含内嵌图片，不要把整行图像载入上下文。使用文本标记定位脚本或样式，跳过以 const photos 开头的资源行。
+先读 README 和本文件。依据任务读取 docs/REQUIREMENTS.md 对应章节。改界面读 INTERACTIONS，改数据或缓存读 ARCHITECTURE 与 DATA，部署读 PAGES，验收读 QA。样例位于 assets，不把二进制图片读作文本。
 
 ## 变更规则
 

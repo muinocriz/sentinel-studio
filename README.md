@@ -1,0 +1,13 @@
+# 观时 · Sentinel-2 兴趣区域工坊
+
+面向 GitHub Pages 的静态交互原型，工作名“观时”。双击 index.html 即可体验。随包提供三张太原实拍样例，无 CDN、无密钥、无运行时安装步骤。当前仅保存本次页面会话，刷新重置。
+
+推荐路径：切换三张日期 → 排除并恢复 → 进入双图拖动分界 → 打开一键高清检查局部参数 → 预览延时 → 查看项目归档选项。不会连接卫星服务、执行模型、保存文件或登录。
+
+- AI 接手先读 [AGENTS.md](AGENTS.md)
+- [产品设计 v0.3](docs/REQUIREMENTS.md)
+- [技术边界](docs/ARCHITECTURE.md) · [交互约定](docs/INTERACTIONS.md)
+- [Pages 发布](docs/PAGES.md) · [验收表](docs/QA.md) · [待办](docs/ROADMAP.md)
+- [样例来源](docs/DATA.md) · [更新日志](CHANGELOG.md)
+
+目录根直接对应 Pages 发布根。目标仓库 muinocriz/sentinel-studio，Pages 尚未核实。没有 package.json，当前不需要 npm build。

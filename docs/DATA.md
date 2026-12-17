@@ -1,0 +1,5 @@
+# 样例来源
+
+Contains modified Copernicus Sentinel data (2025). 通过 AWS Earth Search C1 L2A 公开目录取得太原 T49SFB、T49SFC 真彩色，裁剪至 EPSG:32649 范围 620000、4168500、650000、4208500 米。2025-04-14 S2B、04-19 S2C、04-29 S2C，同轨 R118。样例 JPEG 为 720 × 960 展示帧，已含文字，不能用作原生四波段模型输入或云量真值。页面未内置私人数据、模型或第三方底图。正式使用前核查各数据及权重许可。
+
+https://registry.opendata.aws/sentinel-2-l2a-cogs/

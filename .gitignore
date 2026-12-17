@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env*
+*.s2proj.zip
+*.SAFE/
+*.tif
+*.onnx
+.DS_Store
