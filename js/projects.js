@@ -101,6 +101,7 @@ async function switchProject(p) {
 }
 function openDownloads(list, config) {
   persist();
+  let prior;
   if (
     current?.grid &&
     JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
@@ -112,8 +113,15 @@ function openDownloads(list, config) {
     for (const f of list) if (!combined.has(f.id)) combined.set(f.id, f);
     list = [...combined.values()];
     config.title = current.title;
+    prior = frames;
   } else useProject(crypto.randomUUID());
-  design = {};
+  if (!prior) design = {};
+  else {
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    for (const k of ["left", "right", ...seasons])
+      if (prior[design[k]])
+        design[k] = list.findIndex((x) => x.id === prior[design[k]].id);
+  }
   showFrames(list, config);
   persist();
 }
@@ -201,6 +209,8 @@ async function localFrame(blob, f) {
     h,
     blob,
     off: !!f.off,
+    trash: !!f.trash,
+    locked: !!f.locked,
     star: !!f.star,
     key: crypto.randomUUID(),
   };

@@ -1,0 +1,97 @@
+// Decision history stays separate from the cached source asset.
+let undoStack = [];
+function decide(indices, action) {
+  if (!indices.length) return;
+  stop();
+  undoStack.push(
+    indices.map((i) => [i, off.has(i), frames[i].trash, frames[i].locked]),
+  );
+  if (undoStack.length > 40) undoStack.shift();
+  for (const i of indices) {
+    const f = frames[i];
+    if (action === "lock") {
+      f.locked = true;
+      off.delete(i);
+      f.trash = false;
+    }
+    if (action === "unlock") f.locked = false;
+    if (action === "keep") {
+      off.delete(i);
+      f.trash = false;
+    }
+    if (action === "off" || action === "trash") {
+      off.add(i);
+      f.trash = action === "trash";
+      f.locked = false;
+    }
+  }
+  mode = 0;
+  draw();
+}
+function undo() {
+  const rows = undoStack.pop();
+  if (!rows) return say("暂无可撤销记录");
+  for (const [i, disabled, trash, locked] of rows) {
+    if (disabled) off.add(i);
+    else off.delete(i);
+    Object.assign(frames[i], { trash, locked });
+  }
+  draw();
+}
+function review() {
+  modal(
+    "批量复核",
+    '<p>按取景范围内的 SCL 估计筛选。未知质量和锁定帧不会自动勾选，回收站保留文件。</p><div class="row"><label>区域云量上限 %<input id="qc" type="number" min="0" max="100" value="5"></label><label>云影上限 %<input id="qs" type="number" min="0" max="100" value="3"></label></div><div class="row"><select id="qfilter"><option>全部素材</option><option>仅超标</option><option>质量未知</option><option>回收站</option><option>已排除</option></select><button id="selectAll">切换全选</button></div><div id="quality"></div><div class="line"><small id="qn"></small><select id="decision"><option value="off">排除选中</option><option value="keep">恢复选中</option><option value="lock">锁定保留</option><option value="unlock">取消锁定</option><option value="trash">移入回收站</option></select></div>',
+    "应用",
+    () => {
+      const a = [...$("quality").querySelectorAll(":checked")].map(
+        (e) => +e.value,
+      );
+      if (!a.length) {
+        $("qn").textContent = "请至少勾选一张";
+        return;
+      }
+      decide(a, $("decision").value);
+      closeDlg();
+    },
+  );
+  const picks = () => [...$("quality").querySelectorAll("input")];
+  function count() {
+    $("qn").textContent =
+      "已勾选 " +
+      picks().filter((x) => x.checked).length +
+      " / " +
+      picks().length;
+  }
+  function rebuild() {
+    const c = $("qc").valueAsNumber,
+      s = $("qs").valueAsNumber;
+    if (!(c >= 0 && s >= 0 && c <= 100 && s <= 100)) {
+      $("quality").replaceChildren();
+      $("qn").textContent = "阈值应在 0–100";
+      return;
+    }
+    const set = $("qfilter").selectedIndex;
+    $("quality").innerHTML =
+      ids
+        .map((i) => {
+          const f = frames[i],
+            unknown = f.cloud == null,
+            bad = !unknown && (f.cloud > c || f.shadow > s);
+          if (![true, bad, unknown, f.trash, off.has(i)][set]) return "";
+          return `<label class="row"><input type="checkbox" value="${i}" ${bad && !off.has(i) && !f.locked ? "checked" : ""}><img loading="lazy" width="45" height="55" style="object-fit:cover" src="${photos[i]}"><span>${date(i)} · ${f.trash ? "回收站" : off.has(i) ? "已排除" : f.locked ? "锁定" : bad ? "超标" : "入选"}<br><small>${unknown ? "质量未知" : "云 " + f.cloud.toFixed(1) + "% · 云影 " + f.shadow.toFixed(1) + "%"}</small></span></label>`;
+        })
+        .join("") || "<p>此筛选无素材</p>";
+    count();
+  }
+  $("qfilter").onchange = rebuild;
+  $("qc").oninput = $("qs").oninput = rebuild;
+  $("quality").onchange = count;
+  $("selectAll").onclick = () => {
+    const list = picks(),
+      on = list.some((x) => !x.checked);
+    list.forEach((x) => (x.checked = on));
+    count();
+  };
+  rebuild();
+}

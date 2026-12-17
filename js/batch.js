@@ -11,6 +11,7 @@ let frames = photos.map((url, i) => ({
 function showFrames(list, config) {
   if (!list.length) return;
   stop();
+  undoStack = [];
   off.clear();
   fav.clear();
   current = config;
@@ -88,7 +89,12 @@ async function downloadRows() {
     progress.textContent =
       row.date + " · 已完成 " + list.length + "/" + rows.length;
     try {
-      let frame = memory.get(key) || (await window.restoreFrame?.(key));
+      let frame =
+        (current?.width === config.width &&
+          JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
+          frames.find((f) => f.id === row.id)) ||
+        memory.get(key) ||
+        (await window.restoreFrame?.(key));
       if (!frame) {
         for (let retry = 0; retry < 2; retry++) {
           try {

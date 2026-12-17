@@ -632,6 +632,21 @@
         grid-template-columns: repeat(3, 1fr);
       }
     }
+    #quality {
+      max-height: 35vh;
+      overflow: auto;
+      margin: 12px 0;
+    }
+    #quality input {
+      width: auto;
+    }
+    #quality label {
+      display: flex;
+      cursor: pointer;
+    }
+    #quality label:has(input:checked) {
+      background: #eff7f3;
+    }
   </style>
   <header>
     <svg class="logo" viewBox="0 0 36 36">
@@ -668,6 +683,10 @@
         <button id="gr" class="flat" onclick="grid()">▦ 网格</button>
       </div>
       <div class="seg gap" id="filter"></div>
+      <div class="line">
+        <button class="flat" onclick="review()">批量复核 / 回收站</button
+        ><button class="flat" onclick="undo()">撤销</button>
+      </div>
       <div id="cards"></div>
       <div class="rule desk"></div>
       <div class="info desk">
@@ -746,5 +765,6 @@
   <script src="./vendor/fflate.js"></script>
   <script src="./js/art.js"></script>
   <script src="./js/video.js"></script>
+  <script src="./js/review.js"></script>
   <script src="./js/projects.js"></script>
 </html>

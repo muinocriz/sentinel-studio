@@ -60,10 +60,12 @@ function draw() {
   $("count").textContent = active().length + "/" + ids.length;
   $("cards").innerHTML =
     ids
-      .filter((i) => !filter || (filter === 1 ? fav : off).has(i))
+      .filter((i) =>
+        filter === 2 ? off.has(i) : !frames[i].trash && (!filter || fav.has(i)),
+      )
       .map(
         (i) =>
-          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><img src="${photos[i]}" alt=""><div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${off.has(i) ? "已排除" : "真彩色"}</small></div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><img loading="lazy" src="${photos[i]}" alt=""><div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small></div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
@@ -191,7 +193,7 @@ function star(i) {
 }
 function exclude() {
   stop();
-  off.has(now) ? off.delete(now) : off.add(now);
+  decide([now], off.has(now) ? "keep" : "off");
   mode = 0;
   draw();
   say(off.has(now) ? "已从作品排除，原图仍保留" : "影像已恢复");
@@ -285,6 +287,11 @@ function region(i) {
     stat("模型", "SEN2SRLite ×4");
 }
 document.onkeydown = (e) => {
+  if (!$("dlg").open && e.ctrlKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undo();
+    return;
+  }
   if (
     $("dlg").open ||
     /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) ||
@@ -294,7 +301,8 @@ document.onkeydown = (e) => {
     return;
   if (e.key === "ArrowLeft") step(-1);
   if (e.key === "ArrowRight") step(1);
-  if (e.key.toLowerCase() === "d" || e.key === "Delete") exclude();
+  if (e.key.toLowerCase() === "d") exclude();
+  if (e.key === "Delete") decide([now], "trash");
   if (e.key === " " && e.target.tagName !== "BUTTON") {
     e.preventDefault();
     star(now);
