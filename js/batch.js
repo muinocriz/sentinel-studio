@@ -1,0 +1,129 @@
+let frames = photos.map((url, i) => ({
+    url,
+    date: "2025-04-" + days[i],
+    id: "S2" + (i ? "C" : "B") + "_sample_" + days[i],
+    tiles: "49SFB + 49SFC",
+    w: 720,
+    h: 960,
+  })),
+  current = null,
+  queue;
+function showFrames(list, config) {
+  if (!list.length) return;
+  stop();
+  off.clear();
+  fav.clear();
+  current = config;
+  frames = list.sort((a, b) => a.date.localeCompare(b.date));
+  ids.length = photos.length = 0;
+  frames.forEach((f, i) => {
+    ids.push(i);
+    photos.push(f.url || URL.createObjectURL(f.blob));
+    if (f.off) off.add(i);
+    if (f.star) fav.add(i);
+  });
+  now = mode = filter = 0;
+  zoom = 1;
+  $("scrub").max = list.length - 1;
+  const title = config.title || places[config.city][0] + "附近 · 自定义";
+  document.querySelector(".projectname").textContent = document.querySelector(
+    "h1",
+  ).textContent = title;
+  document.querySelector("h1 + small").textContent = config.grid
+    ? config.grid.w / 1000 + " × " + config.grid.h / 1000 + " km"
+    : "本地素材";
+  document.querySelector(".navhint").textContent =
+    list[0].date + " — " + list.at(-1).date;
+  document.querySelector("aside:last-child .info").textContent =
+    "Contains modified Copernicus Sentinel data · " +
+    list[0].date.slice(0, 4) +
+    "–" +
+    list.at(-1).date.slice(0, 4);
+  draw();
+}
+function batchUI() {
+  $("batch").innerHTML =
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><div id="progress" class="info"></div><button hidden id="finish">打开成功帧</button>';
+  $("all").onclick = () => {
+    let a = [...document.querySelectorAll("#hits input")],
+      on = a.some((e) => !e.checked);
+    a.forEach((e) => (e.checked = on));
+  };
+  $("load").onclick = downloadRows;
+}
+$("dlg").addEventListener("close", () => queue?.abort());
+const memory = new Map();
+async function downloadRows() {
+  if (queue) {
+    queue.abort();
+    return;
+  }
+  const rows = [...document.querySelectorAll("#hits input:checked")].map(
+    (e) => results[e.value],
+  );
+  if (!rows.length) {
+    $("progress").textContent = "请先勾选日期";
+    return;
+  }
+  const ctrl = (queue = new AbortController()),
+    config = { ...draft, width: +$("width").value },
+    list = [],
+    errors = [],
+    progress = $("progress");
+  const fields = [
+    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok"),
+  ];
+  fields.forEach((e) => (e.disabled = true));
+  $("load").textContent = "停止";
+  $("finish").hidden = true;
+  for (const row of rows) {
+    const key = JSON.stringify([
+      config.grid,
+      config.width,
+      row.tiles.map((t) => t.id),
+    ]);
+    progress.textContent =
+      row.date + " · 已完成 " + list.length + "/" + rows.length;
+    try {
+      let frame = memory.get(key) || (await window.restoreFrame?.(key));
+      if (!frame) {
+        for (let retry = 0; retry < 2; retry++) {
+          try {
+            frame = await mosaic(row, config.grid, config.width, ctrl.signal);
+            break;
+          } catch (e) {
+            if (retry || ctrl.signal.aborted || e.message.includes("覆盖"))
+              throw e;
+            await new Promise((r) => setTimeout(r, 1300));
+          }
+        }
+        frame.key = key;
+        await window.cacheFrame?.(frame);
+      }
+      memory.set(key, frame);
+      list.push(frame);
+    } catch (e) {
+      if (ctrl.signal.aborted) break;
+      errors.push(row.date + " " + e.message);
+    }
+    if (ctrl.signal.aborted) break;
+  }
+  queue = null;
+  if (!progress.isConnected) return;
+  fields.forEach((e) => (e.disabled = false));
+  $("load").textContent = "取图";
+  progress.textContent =
+    "成功 " +
+    list.length +
+    " 张，失败 " +
+    errors.length +
+    " 张。" +
+    errors.join("；");
+  if (list.length) {
+    $("finish").hidden = false;
+    $("finish").onclick = () => {
+      showFrames(list, config);
+      closeDlg();
+    };
+  }
+}

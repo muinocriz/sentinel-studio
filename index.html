@@ -644,7 +644,7 @@
       /></svg
     ><span class="brand">Sentinel Studio</span><span class="sep"></span
     ><b class="projectname">太原城区 · 春季观察</b
-    ><span class="badge">历史检索</span>
+    ><span class="badge">影像工作台</span>
     <div class="sp"></div>
     <small class="navhint">Sentinel-2　/　2025.04</small
     ><button onclick="project()">项目</button
@@ -723,7 +723,7 @@
           onchange="paint()"
         />
       </div>
-      <p class="hint">3:4　·　辅助线仅在预览中显示</p>
+      <p class="hint">辅助线仅在预览中显示</p>
       <div id="actions"></div>
       <div class="rule"></div>
       <div class="info">
@@ -737,4 +737,10 @@
   <script src="./vendor/proj4.js"></script>
   <script src="./js/studio.js"></script>
   <script src="./js/catalog.js"></script>
+  <script src="./vendor/geotiff.js"></script>
+  <script src="./js/tiles.js"></script>
+  <script src="./js/batch.js"></script>
+  <script>
+    draw();
+  </script>
 </html>

@@ -5,7 +5,7 @@ const photos = [
 ];
 const $ = (id) => document.getElementById(id),
   days = [14, 19, 29],
-  date = (i) => "2025-04-" + days[i],
+  date = (i) => frames[i].date,
   modes = ["影像预览", "双图对比", "四季拼图", "延时视频"],
   ids = [0, 1, 2],
   fav = new Set(),
@@ -56,13 +56,13 @@ function fil(n) {
 function draw() {
   $("filter").innerHTML = buttons(["全部", "收藏", "已排除"], filter, "fil");
   $("modes").innerHTML = buttons(modes, mode, "change");
-  $("count").textContent = active().length + "/3";
+  $("count").textContent = active().length + "/" + ids.length;
   $("cards").innerHTML =
     ids
       .filter((i) => !filter || (filter === 1 ? fav : off).has(i))
       .map(
         (i) =>
-          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><img src="${photos[i]}" alt=""><div><time>${date(i)}</time><small>S2${i ? "C" : "B"} · ${off.has(i) ? "已排除" : "真彩色"}</small></div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><img src="${photos[i]}" alt=""><div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${off.has(i) ? "已排除" : "真彩色"}</small></div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
@@ -73,9 +73,17 @@ function draw() {
     '<div class="gap">' +
     (mode === 0
       ? stat("拍摄日期", date(now)) +
-        stat("卫星", now ? "Sentinel-2C" : "Sentinel-2B") +
-        stat("源图幅", "49SFB + 49SFC") +
-        stat("区域云量", "未检测")
+        stat("卫星", frames[now].id.slice(0, 3)) +
+        stat("源图幅", frames[now].tiles) +
+        stat(
+          "区域云 / 云影",
+          frames[now].cloud == null
+            ? "未知"
+            : frames[now].cloud.toFixed(1) +
+                "% / " +
+                frames[now].shadow.toFixed(1) +
+                "%",
+        )
       : mode === 1
         ? stat("对比方式", "左右卷帘") +
           stat("入选帧", active().length + " 张") +
@@ -138,7 +146,7 @@ function paint() {
     "</div>";
   $("chip").textContent =
     zoom === 1
-      ? ["RGB · 3:4", "WIPE · 3:4", "2025 · 3:4", "PLAY · 3:4"][mode]
+      ? ["RGB · 预览", "WIPE · 预览", "四季 · 预览", "PLAY · 预览"][mode]
       : Math.round(zoom * 100) + "%";
   fit();
 }
@@ -146,9 +154,10 @@ function fit() {
   let v = $("view"),
     m = $("map");
   if (!m) return;
-  let h = Math.min(v.clientHeight, (v.clientWidth * 4) / 3);
+  const ratio = frames[now].w / frames[now].h;
+  let h = Math.min(v.clientHeight, v.clientWidth / ratio);
   m.style.height = h + "px";
-  m.style.width = h * 0.75 + "px";
+  m.style.width = h * ratio + "px";
   m.style.transform = "scale(" + zoom + ")";
 }
 window.onresize = fit;
@@ -253,7 +262,7 @@ function hd() {
     "一键高清 · 参数预览",
     "<p>" +
       date(now) +
-      '　太原城区 · 原生 10 m → AI 2.5 m</p><div class="seg" id="region"></div><div class="line gap"><div style="width:90px;height:120px;position:relative;overflow:hidden;border-radius:5px"><img width="90" src="' +
+      '　原生 10 m → AI 2.5 m</p><div class="seg" id="region"></div><div class="line gap"><div style="width:90px;height:120px;position:relative;overflow:hidden;border-radius:5px"><img width="90" src="' +
       photos[now] +
       '"><div class="crop" id="box"></div></div><div id="calc" style="flex:1;margin-left:14px"></div></div><div class="note">需要重新读取 B04、B03、B02、B08 原始切片。样例 JPG 不能直接用于模型。<br>原型未检测 GPU，不下载、不执行超分。</div>',
     "查看处理步骤",
@@ -270,8 +279,11 @@ function region(i) {
   paint();
   $("region").innerHTML = buttons(["局部示意", "整帧"], i, "region");
   $("calc").innerHTML =
-    stat("覆盖", i ? "30 × 40 km" : "13.8 × 16 km") +
-    stat("预计输出", i ? "12000 × 16000" : "5520 × 6400") +
+    stat("范围", i ? "整帧" : "局部") +
+    stat(
+      "预计输出",
+      current ? "待原始数据确认" : i ? "12000 × 16000" : "5520 × 6400",
+    ) +
     stat("模型", "SEN2SRLite ×4");
 }
 function project() {
@@ -300,7 +312,7 @@ function output() {
       active().length +
       " 张可用素材</p><label>格式<select><option>" +
       (mode === 3 ? "MP4 · H.264" : "PNG · 高清图片") +
-      '</option><option>JPG 图片序列</option></select></label><label>画幅<select><option>3:4　竖图</option><option>9:16　竖屏视频</option><option>16:9　横屏</option><option>2.35:1　公众号封面</option></select></label><div class="note">' +
+      '</option><option>JPG 图片序列</option></select></label><label>画幅<select><option>预览　竖图</option><option>9:16　竖屏视频</option><option>16:9　横屏</option><option>2.35:1　公众号封面</option></select></label><div class="note">' +
       (mode === 2
         ? "当前缺少其他季节；正式版需补齐或确认留空。"
         : mode === 1 && active().length < 2
@@ -327,4 +339,3 @@ document.onkeydown = (e) => {
     star(now);
   }
 };
-draw();

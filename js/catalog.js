@@ -101,9 +101,12 @@ function area() {
     coords(g);
   };
   $("dlg").oninput = (ev) => {
-    if(ev.target.closest("#xy")) preserved=null; if (!ev.target.closest("#hits,#batch")) invalidate();
+    if (ev.target.closest("#xy")) preserved = null;
+    if (!ev.target.closest("#hits,#batch")) invalidate();
   };
-  coords(null, draft.values); preserved=draft.grid; invalidate();
+  coords(null, draft.values);
+  preserved = draft.grid;
+  invalidate();
 }
 $("dlg").addEventListener("close", () => {
   searchAbort?.abort();
@@ -112,7 +115,7 @@ $("dlg").addEventListener("close", () => {
 });
 let preserved;
 function currentGrid() {
-  if(preserved)return preserved;
+  if (preserved) return preserved;
   return gridFor(
     +$("xy").dataset.method,
     [...$("xy").querySelectorAll("input")].map((e) => e.valueAsNumber),
@@ -132,7 +135,7 @@ function invalidate() {
   }
 }
 function coords(g, values) {
-  preserved=g;
+  preserved = g;
   const i = $("method").selectedIndex,
     p = places[$("city").selectedIndex],
     a = i ? "左上" : "中心";
