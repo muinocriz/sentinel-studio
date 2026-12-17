@@ -11,3 +11,4 @@
 - [样例来源](docs/DATA.md) · [更新日志](CHANGELOG.md)
 
 目录根直接对应 Pages 发布根。目标仓库 muinocriz/sentinel-studio，Pages 尚未核实。没有 package.json，当前不需要 npm build。
+检索依赖 proj4 2.15.0，保留于 vendor。公开目录可实时查询，样片为离线入口。

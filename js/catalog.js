@@ -1,0 +1,285 @@
+// Projected rectangles stay stable across dates. Geographic bounds drive the catalogue.
+const endpoint =
+  "https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a/items";
+const zoneCRS = (code) =>
+  "+proj=utm +zone=" +
+  (code % 100) +
+  (code >= 32700 ? " +south" : "") +
+  " +datum=WGS84 +units=m";
+let draft = {
+    city: 0,
+    method: 0,
+    values: [112.53, 37.835, 30, 40],
+    from: "2025-04-01",
+    to: "2025-04-30",
+    cloud: 100,
+  },
+  results = [],
+  searchAbort;
+function gridFor(i, [x, y, u, v]) {
+  if (
+    ![x, y, u, v].every(Number.isFinite) ||
+    x <= -180 ||
+    x >= 180 ||
+    y < -79 ||
+    y > 83
+  )
+    throw Error("请检查经纬度");
+  if (i === 2 && !(u > x && u < 180 && v < y && v >= -79))
+    throw Error("右下角应在左上角的东南方");
+  const epsg =
+      (y < 0 ? 32700 : 32600) +
+      1 +
+      Math.floor(((i === 2 ? (x + u) / 2 : x) + 180) / 6),
+    proj = proj4("EPSG:4326", zoneCRS(epsg));
+  let [l, t] = proj.forward([x, y]),
+    w = u * 1000,
+    h = v * 1000;
+  if (i === 2) {
+    const pts = [
+      [x, y],
+      [u, v],
+      [x, v],
+      [u, y],
+    ].map((p) => proj.forward(p));
+    l = Math.min(...pts.map((p) => p[0]));
+    t = Math.max(...pts.map((p) => p[1]));
+    w = Math.max(...pts.map((p) => p[0])) - l;
+    h = t - Math.min(...pts.map((p) => p[1]));
+  } else if (!i) {
+    l -= w / 2;
+    t += h / 2;
+  }
+  if (!(w >= 100 && h >= 100 && w <= 200000 && h <= 200000))
+    throw Error("当前支持 0.1–200 km 的宽和高");
+  l = Math.floor(l / 10) * 10;
+  t = Math.ceil(t / 10) * 10;
+  w = Math.ceil(w / 10) * 10;
+  h = Math.ceil(h / 10) * 10;
+  const pts = [
+    [l, t],
+    [l + w, t],
+    [l, t - h],
+    [l + w, t - h],
+  ].map((p) => proj.inverse(p));
+  const lon = pts.map((p) => p[0]),
+    lat = pts.map((p) => p[1]);
+  if (Math.max(...lon) - Math.min(...lon) > 10) throw Error("暂不支持跨日期线");
+  return {
+    epsg,
+    l,
+    t,
+    w,
+    h,
+    bbox: [
+      Math.min(...lon),
+      Math.min(...lat),
+      Math.max(...lon),
+      Math.max(...lat),
+    ],
+  };
+}
+function area() {
+  modal(
+    "查询历史影像",
+    `<div class="row"><label>城市中心<select id="city">${places.map((p, i) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><div class="row"><label>起始日期<input type="date" id="from" value="${draft.from}"></label><label>结束日期<input type="date" id="to" value="${draft.to}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
+    "查询目录",
+    search,
+  );
+  $("dlg").classList.add("wide");
+  $("city").value = draft.city;
+  $("method").selectedIndex = draft.method;
+  $("city").onchange = () => {
+    $("method").selectedIndex = 0;
+    coords();
+  };
+  $("method").onchange = () => {
+    let g;
+    try {
+      g = currentGrid();
+    } catch {}
+    coords(g);
+  };
+  $("dlg").oninput = (ev) => {
+    if(ev.target.closest("#xy")) preserved=null; if (!ev.target.closest("#hits,#batch")) invalidate();
+  };
+  coords(null, draft.values); preserved=draft.grid; invalidate();
+}
+$("dlg").addEventListener("close", () => {
+  searchAbort?.abort();
+  $("dlg").classList.remove("wide");
+  $("dlg").oninput = null;
+});
+let preserved;
+function currentGrid() {
+  if(preserved)return preserved;
+  return gridFor(
+    +$("xy").dataset.method,
+    [...$("xy").querySelectorAll("input")].map((e) => e.valueAsNumber),
+  );
+}
+function invalidate() {
+  searchAbort?.abort();
+  $("hits").innerHTML = $("batch").innerHTML = "";
+  $("ok").disabled = false;
+  $("note").textContent = "条件已设置，请查询目录。";
+  try {
+    const g = currentGrid();
+    $("dims").textContent =
+      "原生网格 " + g.w / 10 + " × " + g.h / 10 + " px · EPSG:" + g.epsg;
+  } catch (e) {
+    $("dims").textContent = e.message;
+  }
+}
+function coords(g, values) {
+  preserved=g;
+  const i = $("method").selectedIndex,
+    p = places[$("city").selectedIndex],
+    a = i ? "左上" : "中心";
+  let pos = values || [p[1], p[2], 30, 40];
+  if (g) {
+    let inv = proj4("EPSG:4326", zoneCRS(g.epsg));
+    pos =
+      i === 2
+        ? [g.bbox[0], g.bbox[3], g.bbox[2], g.bbox[1]]
+        : [
+            ...inv.inverse([g.l + (i ? 0 : g.w / 2), g.t - (i ? 0 : g.h / 2)]),
+            g.w / 1000,
+            g.h / 1000,
+          ];
+  }
+  $("xy").dataset.method = i;
+  $("xy").innerHTML = [
+    a + "经度",
+    a + "纬度",
+    i === 2 ? "右下经度" : "宽 km",
+    i === 2 ? "右下纬度" : "高 km",
+  ]
+    .map(
+      (s, j) =>
+        (j % 2 ? "" : '<div class="row">') +
+        "<label>" +
+        s +
+        '<input type="number" step="any" value="' +
+        Number(pos[j].toFixed(7)) +
+        '"></label>' +
+        (j % 2 ? "</div>" : ""),
+    )
+    .join("");
+  invalidate();
+}
+function group(items) {
+  const sets = new Map();
+  for (const it of items) {
+    const p = it.properties,
+      n = p["s2:product_uri"]?.split("_");
+    if (!n || n.length < 7 || !it.assets.visual) continue;
+    const key = n.slice(0, 5).join("_"),
+      tile = n[5],
+      tiles = sets.get(key) || new Map();
+    if (!tiles.has(tile) || it.id > tiles.get(tile).id) tiles.set(tile, it);
+    sets.set(key, tiles);
+  }
+  return [...sets]
+    .map(([id, m]) => {
+      let tiles = [...m.values()],
+        date = new Date(Date.parse(tiles[0].properties.datetime) + 28800000)
+          .toISOString()
+          .slice(0, 10);
+      return {
+        id,
+        tiles,
+        date,
+        cloud: Math.max(
+          ...tiles.map((t) => t.properties["eo:cloud_cover"] ?? 100),
+        ),
+      };
+    })
+    .sort((a, b) => a.id.split("_")[2].localeCompare(b.id.split("_")[2]));
+}
+async function search() {
+  invalidate();
+  const ctrl = (searchAbort = new AbortController());
+  try {
+    const g = currentGrid(),
+      from = $("from").value,
+      to = $("to").value,
+      cloud = $("cloud").valueAsNumber;
+    const first = Date.parse(from + "T00:00:00+08:00"),
+      end = Date.parse(to + "T23:59:59+08:00");
+    if (!(first <= end && cloud >= 0 && cloud <= 100))
+      throw Error("日期或云量无效");
+    draft = {
+      city: +$("city").value,
+      method: $("method").selectedIndex,
+      values: [...$("xy").querySelectorAll("input")].map(
+        (e) => e.valueAsNumber,
+      ),
+      from,
+      to,
+      cloud,
+      grid: g,
+    };
+    $("ok").disabled = true;
+    let all = [];
+    for (let start = first; start <= end;) {
+      const last = Math.min(end, start + 90 * 86400000 - 1);
+      let next =
+        endpoint +
+        "?" +
+        new URLSearchParams({
+          bbox: g.bbox.join(","),
+          datetime:
+            new Date(start).toISOString() + "/" + new Date(last).toISOString(),
+          limit: 100,
+        });
+      const seen = new Set();
+      while (next) {
+        if (seen.has(next) || new URL(next).origin !== new URL(endpoint).origin)
+          throw Error("分页链接异常");
+        seen.add(next);
+        $("note").textContent =
+          "检索中 · 已读取 " + all.length + " 个图幅，关闭可取消";
+        const r = await fetch(next, { signal: ctrl.signal });
+        if (!r.ok) throw Error("目录 HTTP " + r.status);
+        const data = await r.json();
+        all.push(...data.features);
+        next = data.links?.find((l) => l.rel === "next")?.href;
+      }
+      start = last + 1;
+    }
+    if (ctrl.signal.aborted) return;
+    results = group(all).filter((r) => r.cloud <= cloud);
+    if ($("sampling").selectedIndex) {
+      let best = new Map();
+      for (let r of results) {
+        let key = r.date.slice(0, 7);
+        if (!best.has(key) || r.cloud < best.get(key).cloud) best.set(key, r);
+      }
+      results = [...best.values()];
+    }
+    $("note").textContent =
+      results.length + " 组过境 · 图幅最大云量，区域覆盖待取图确认";
+    for (const [i, r] of results.entries()) {
+      const label = document.createElement("label");
+      label.innerHTML = '<input type="checkbox" value="' + i + '">';
+      label.append(
+        r.date +
+          " · " +
+          r.id.slice(0, 3) +
+          " · " +
+          r.tiles.length +
+          " 幅 · " +
+          r.cloud.toFixed(1) +
+          "%",
+      );
+      $("hits").append(label);
+    }
+    if (results.length && window.batchUI) batchUI();
+  } catch (e) {
+    if (!ctrl.signal.aborted)
+      $("note").textContent = "查询未完成：" + e.message;
+  } finally {
+    if (!ctrl.signal.aborted) $("ok").disabled = false;
+  }
+}
