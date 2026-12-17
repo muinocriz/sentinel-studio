@@ -1,0 +1,255 @@
+const seasons = ["春", "夏", "秋", "冬"];
+let design = {};
+function pair() {
+  const a = active();
+  if (a.length < 2) return [];
+  const x = a.includes(design.left) ? design.left : a[0];
+  return [
+    x,
+    a.includes(design.right) && design.right !== x
+      ? design.right
+      : a.filter((i) => i !== x).at(-1),
+  ];
+}
+function seasonIndex(i) {
+  return Math.floor((Number(date(i).slice(5, 7)) % 12) / 3 + 3) % 4;
+}
+function seasonOptions(i) {
+  return active()
+    .filter(
+      (j) =>
+        date(j).slice(0, 4) === date(now).slice(0, 4) && seasonIndex(j) === i,
+    )
+    .sort((x, y) => (frames[x].cloud ?? 101) - (frames[y].cloud ?? 101));
+}
+function quarters() {
+  return seasons.map((name, i) => {
+    const pool = seasonOptions(i);
+    return pool.includes(design[name]) ? design[name] : pool[0];
+  });
+}
+function selectFrame(key, label, list, value) {
+  return (
+    '<label class="line">' +
+    label +
+    "<select onchange=\"design['" +
+    key +
+    "']=+this.value;draw()\">" +
+    (list
+      .map(
+        (i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (value === i ? "selected" : "") +
+          ">" +
+          date(i) +
+          "</option>",
+      )
+      .join("") || "<option>缺帧</option>") +
+    "</select></label>"
+  );
+}
+function selectionPanel() {
+  if (mode === 1) {
+    const [a, b] = pair();
+    return a === undefined
+      ? "需至少两帧"
+      : selectFrame("left", "左", active(), a) +
+          selectFrame(
+            "right",
+            "右",
+            active().filter((x) => x !== a),
+            b,
+          ) +
+          stat(
+            "日期间隔",
+            Math.abs(Date.parse(date(a)) - Date.parse(date(b))) / 86400000 +
+              " 天",
+          );
+  }
+  return (
+    stat("同年四季", date(now).slice(0, 4)) +
+    quarters()
+      .map((f, i) => selectFrame(seasons[i], seasons[i], seasonOptions(i), f))
+      .join("")
+  );
+}
+function imageAt(i) {
+  const img = new Image();
+  img.src = photos[i];
+  return img.decode().then(() => img);
+}
+function canvasBlob(c, type = "image/png") {
+  return new Promise((ok, no) =>
+    c.toBlob((v) => (v ? ok(v) : no(Error("画布导出失败"))), type, 0.95),
+  );
+}
+function layout() {
+  return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
+}
+function artwork() {
+  const [w, h] = $("size").value.split("x").map(Number),
+    title = $("headline").value.trim(),
+    vertical = $("split")?.value === "v";
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d"),
+    unit = Math.min(w, h) / 1080;
+  return {
+    canvas,
+    async render(indices) {
+      ctx.fillStyle = "#102521";
+      ctx.fillRect(0, 0, w, h);
+      function label(text, x, y, size, max, color = "#fff") {
+        ctx.font = "600 " + Math.round(unit * size) + "px Arial, sans-serif";
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y, max);
+      }
+      const top = title ? 96 * unit : 0,
+        foot = 56 * unit;
+      if (title) label(title, 30 * unit, 64 * unit, 44, w - 60 * unit);
+      const cols =
+        indices.length === 4 ? 2 : indices.length === 2 && !vertical ? 2 : 1;
+      const rows = indices.length / cols,
+        cw = w / cols,
+        ch = (h - top - foot) / rows;
+      for (const [k, i] of indices.entries()) {
+        const x = (k % cols) * cw,
+          y = Math.floor(k / cols) * ch + top;
+        ctx.fillStyle = "#203d36";
+        ctx.fillRect(x + 2, y + 2, cw - 4, ch - 4);
+        if (i === undefined) {
+          label(
+            seasons[k] + " · 缺少影像",
+            x + 24 * unit,
+            y + 60 * unit,
+            26,
+            cw - 50 * unit,
+          );
+          continue;
+        }
+        const img = await imageAt(i);
+        const ratio = Math.min((cw - 4) / img.width, (ch - 4) / img.height),
+          iw = img.width * ratio,
+          ih = img.height * ratio;
+        ctx.drawImage(img, x + (cw - iw) / 2, y + (ch - ih) / 2, iw, ih);
+        ctx.fillStyle = "#081d1bce";
+        ctx.fillRect(
+          x + 15 * unit,
+          y + 15 * unit,
+          Math.min(cw - 30 * unit, 295 * unit),
+          55 * unit,
+        );
+        label(
+          (indices.length === 4 ? seasons[k] + "  " : "") + date(i),
+          x + 30 * unit,
+          y + 53 * unit,
+          29,
+          cw - 60 * unit,
+        );
+      }
+      const years = [
+        ...new Set(
+          indices
+            .filter((i) => i !== undefined)
+            .map((i) => date(i).slice(0, 4)),
+        ),
+      ];
+      label(
+        indices.some((i) => frames[i]?.id.startsWith("LOC"))
+          ? "本地影像 · " + years.join(" / ")
+          : "Contains modified Copernicus Sentinel data (" +
+              years.join(", ") +
+              ")",
+        24 * unit,
+        h - 17 * unit,
+        22,
+        w - 48 * unit,
+        "#bde3d3",
+      );
+      return canvas;
+    },
+  };
+}
+async function output() {
+  if (mode === 3 && window.videoDialog) return videoDialog();
+  const indices = layout();
+  if (!indices.length || !indices.some((i) => i !== undefined))
+    return say("请先选择足够的有效帧");
+  if (mode === 3) return say("视频导出开发中");
+  if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
+  modal(
+    "导出 · " + modes[mode],
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option></select></label></div><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}完整保留取景范围。图文包包含 PNG 和 Markdown。</small>`,
+    "下载作品",
+    async () => {
+      try {
+        const c = await artwork().render(indices),
+          fmt = $("format").value;
+        const png = await canvasBlob(
+          c,
+          fmt === "JPG" ? "image/jpeg" : "image/png",
+        );
+        if (fmt === "图文 ZIP") {
+          const md = [
+            "# " + $("headline").value,
+            "![对比图](image.png)",
+            $("caption").value,
+            indices
+              .map((i) =>
+                i === undefined ? "缺帧" : date(i) + " · " + frames[i].id,
+              )
+              .join("\n\n"),
+          ].join("\n\n");
+          download(
+            new Blob([
+              fflate.zipSync(
+                {
+                  "image.png": new Uint8Array(await png.arrayBuffer()),
+                  "caption.md": fflate.strToU8(md),
+                },
+                { level: 0 },
+              ),
+            ]),
+            "Sentinel-post.zip",
+          );
+        } else download(png, "Sentinel-" + date(now) + "." + fmt.toLowerCase());
+      } catch (e) {
+        $("result").textContent = e.message;
+      }
+    },
+  );
+  $("headline").value =
+    design.title ?? document.querySelector("h1").textContent;
+  $("caption").value = design.caption ?? "";
+  if (
+    design.size &&
+    [...$("size").options].some((o) => o.value === design.size)
+  )
+    $("size").value = design.size;
+  let version = 0;
+  async function preview() {
+    const box = $("preview"),
+      n = ++version;
+    Object.assign(design, {
+      size: $("size").value,
+      title: $("headline").value,
+      caption: $("caption").value,
+    });
+    scheduleSave();
+    try {
+      const c = await artwork().render(indices);
+      c.style = "max-height:32vh;max-width:100%";
+      if (n === version) box.replaceChildren(c);
+    } catch (e) {
+      box.textContent = e.message;
+    }
+  }
+  $("dlg").oninput = preview;
+  await preview();
+}
+function sizes() {
+  return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="720x960">3:4 小图</option></select></label>';
+}

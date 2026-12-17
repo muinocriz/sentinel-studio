@@ -42,6 +42,7 @@ function snapshot() {
   const config = current || { title: "太原城区 · 春季观察", city: 0 };
   return {
     schemaVersion: 1,
+    design,
     title: document.querySelector("h1").textContent,
     config,
     mode,
@@ -88,6 +89,7 @@ async function switchProject(p) {
   }
   await persist();
   useProject(p.pid);
+  design = p.design || {};
   showFrames(list, p.config);
   now = p.now || 0;
   mode = p.mode || 0;
@@ -111,6 +113,7 @@ function openDownloads(list, config) {
     list = [...combined.values()];
     config.title = current.title;
   } else useProject(crypto.randomUUID());
+  design = {};
   showFrames(list, config);
   persist();
 }
@@ -281,7 +284,9 @@ async function importFiles(input) {
   for (const f of list) await db("cache", f.key, f);
   await persist();
   useProject(crypto.randomUUID());
+  design = {};
   showFrames(list, config);
+  if (s.design && typeof s.design === "object") design = s.design;
   now = Number.isInteger(s.now) && ids.includes(s.now) ? s.now : 0;
   mode = [0, 1, 2, 3].includes(s.mode) ? s.mode : 0;
   if ([250, 500, 900, 1500].includes(s.delay)) delay = s.delay;

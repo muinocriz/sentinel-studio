@@ -86,13 +86,9 @@ function draw() {
                 "%",
         )
       : mode === 1
-        ? stat("对比方式", "左右卷帘") +
-          stat("入选帧", active().length + " 张") +
-          '<p class="hint">使用入选的首尾两帧。拖动画面中间的分隔线查看变化。</p>'
+        ? selectionPanel()
         : mode === 2
-          ? stat("年份", "2025") +
-            stat("季节候选", active().length ? "1 / 4" : "0 / 4") +
-            '<p class="hint">点击不同四月影像更换春季帧。其他季节暂无素材。</p>'
+          ? selectionPanel()
           : stat("播放帧数", active().length) +
             stat(
               "预览速度",
@@ -115,7 +111,7 @@ function draw() {
   paint();
 }
 function paint() {
-  let a = active(),
+  let a = mode === 1 ? pair() : active(),
     src = (i) => '<img alt="' + date(i) + '" src="' + photos[i] + '">',
     img = src(now);
   if (mode === 1)
@@ -131,7 +127,7 @@ function paint() {
         .map(
           (s, i) =>
             '<div class="season">' +
-            (!i && a.length ? src(a.includes(now) ? now : a[0]) : "暂无影像") +
+            (quarters()[i] !== undefined ? src(quarters()[i]) : "暂无影像") +
             "<b>" +
             s +
             "</b></div>",
@@ -185,6 +181,7 @@ function change(i) {
 function pick(i) {
   stop();
   now = i;
+  if (mode === 2 && !off.has(i)) design[seasons[seasonIndex(i)]] = i;
   if (mode === 1 || off.has(i)) mode = 0;
   draw();
 }
@@ -286,26 +283,6 @@ function region(i) {
       current ? "待原始数据确认" : i ? "12000 × 16000" : "5520 × 6400",
     ) +
     stat("模型", "SEN2SRLite ×4");
-}
-function output() {
-  modal(
-    "导出作品 · 预览",
-    "<p>" +
-      modes[mode] +
-      "　·　" +
-      active().length +
-      " 张可用素材</p><label>格式<select><option>" +
-      (mode === 3 ? "MP4 · H.264" : "PNG · 高清图片") +
-      '</option><option>JPG 图片序列</option></select></label><label>画幅<select><option>预览　竖图</option><option>9:16　竖屏视频</option><option>16:9　横屏</option><option>2.35:1　公众号封面</option></select></label><div class="note">' +
-      (mode === 2
-        ? "当前缺少其他季节；正式版需补齐或确认留空。"
-        : mode === 1 && active().length < 2
-          ? "对比需要两张入选影像。"
-          : "保留日期与数据来源，辅助线不进入成品。") +
-      "<br>此处仅展示设置，不生成文件。</div>",
-    "返回工作台",
-    closeDlg,
-  );
 }
 document.onkeydown = (e) => {
   if (
