@@ -6,3 +6,4 @@ https://registry.opendata.aws/sentinel-2-l2a-cogs/
 COG 解码使用 geotiff.js 2.1.3，许可证见 vendor。SCL 质量为输出预览网格采样估计。
 归档使用 fflate 0.8.2，见 vendor/fflate.LICENSE。当前仅支持本应用的 STORE 归档（素材总量 ≤256 MiB）。
 视频封装使用 Mediabunny 1.24.0，未修改的浏览器构建见 vendor。MPL 2.0，源代码 https://github.com/Vanilagy/mediabunny/tree/v1.24.0
+用户展开地图时请求 OpenStreetMap 标准底图，不预取或打包底图。Leaflet 1.9.4 许可证见 vendor。
