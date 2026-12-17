@@ -4,3 +4,4 @@ Contains modified Copernicus Sentinel data (2025). 通过 AWS Earth Search C1 L2
 
 https://registry.opendata.aws/sentinel-2-l2a-cogs/
 COG 解码使用 geotiff.js 2.1.3，许可证见 vendor。SCL 质量为输出预览网格采样估计。
+归档使用 fflate 0.8.2，见 vendor/fflate.LICENSE。当前仅支持本应用的 STORE 归档（素材总量 ≤256 MiB）。

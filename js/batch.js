@@ -15,6 +15,9 @@ function showFrames(list, config) {
   fav.clear();
   current = config;
   frames = list.sort((a, b) => a.date.localeCompare(b.date));
+  photos
+    .filter((x) => x.startsWith("blob:"))
+    .forEach((x) => URL.revokeObjectURL(x));
   ids.length = photos.length = 0;
   frames.forEach((f, i) => {
     ids.push(i);
@@ -122,7 +125,7 @@ async function downloadRows() {
   if (list.length) {
     $("finish").hidden = false;
     $("finish").onclick = () => {
-      showFrames(list, config);
+      openDownloads(list, config);
       closeDlg();
     };
   }

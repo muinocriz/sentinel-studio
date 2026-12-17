@@ -1,0 +1,338 @@
+const sample = frames.slice(),
+  scope = "s2:" + location.pathname.replace(/index.html$/, "");
+let pid = "samples",
+  ready = false,
+  saveTimer;
+const openDB = new Promise((ok, no) => {
+  const req = indexedDB.open(scope, 1);
+  req.onupgradeneeded = () =>
+    ["cache", "projects"].forEach((s) => req.result.createObjectStore(s));
+  req.onsuccess = () => ok(req.result);
+  req.onerror = () => no(req.error);
+});
+async function db(table, key, value) {
+  const d = await openDB;
+  return new Promise((ok, no) => {
+    const tx = d.transaction(
+        table,
+        value === undefined ? "readonly" : "readwrite",
+      ),
+      s = tx.objectStore(table);
+    const r =
+      value === undefined
+        ? key === null
+          ? s.getAll()
+          : s.get(key)
+        : s.put(value, key);
+    tx.oncomplete = () => ok(r.result);
+    tx.onabort = () => no(tx.error);
+  });
+}
+async function cacheFrame(f) {
+  try {
+    await db("cache", f.key, f);
+  } catch {
+    say("缓存空间不足，请导出项目");
+  }
+}
+async function restoreFrame(k) {
+  return db("cache", k).catch(() => null);
+}
+function snapshot() {
+  const config = current || { title: "太原城区 · 春季观察", city: 0 };
+  return {
+    schemaVersion: 1,
+    title: document.querySelector("h1").textContent,
+    config,
+    mode,
+    now,
+    delay,
+    cut,
+    safe: $("guides").checked,
+    frames: frames.map(({ blob, ...f }, i) => ({
+      ...f,
+      off: off.has(i),
+      star: fav.has(i),
+    })),
+  };
+}
+function persist() {
+  if (!ready) return;
+  const s = snapshot(),
+    key = pid;
+  return db("projects", key, { ...s, pid: key, time: Date.now() }).catch(() =>
+    say("自动保存失败，请导出项目"),
+  );
+}
+function scheduleSave() {
+  if (!ready) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 200);
+}
+window.addEventListener("pagehide", persist);
+function useProject(key) {
+  pid = key;
+  try {
+    localStorage.setItem(scope, pid);
+  } catch {}
+}
+async function switchProject(p) {
+  const list = [];
+  for (const f of p.frames) {
+    if (f.url && sample.some((x) => x.url === f.url)) list.push(f);
+    else {
+      const hit = await restoreFrame(f.key);
+      if (!hit) throw Error("项目缺少缓存，请重新导入完整包");
+      list.push({ ...hit, ...f });
+    }
+  }
+  await persist();
+  useProject(p.pid);
+  showFrames(list, p.config);
+  now = p.now || 0;
+  mode = p.mode || 0;
+  delay = p.delay || 900;
+  cut = p.cut ?? 50;
+  $("guides").checked = !!p.safe;
+  if (current.grid) draft = { ...current };
+  draw();
+}
+function openDownloads(list, config) {
+  persist();
+  if (
+    current?.grid &&
+    JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
+    current.width === config.width
+  ) {
+    const combined = new Map(
+      frames.map((f, i) => [f.id, { ...f, off: off.has(i), star: fav.has(i) }]),
+    );
+    for (const f of list) if (!combined.has(f.id)) combined.set(f.id, f);
+    list = [...combined.values()];
+    config.title = current.title;
+  } else useProject(crypto.randomUUID());
+  showFrames(list, config);
+  persist();
+}
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function hash(bytes) {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+async function exportPack() {
+  const s = snapshot(),
+    entries = {},
+    sources = frames.slice();
+  let size = 0;
+  for (const [i, f] of s.frames.entries()) {
+    const blob =
+      sources[i].blob || (await (await fetch(sources[i].url)).blob());
+    size += blob.size;
+    if (size > 256 * 1024 ** 2)
+      throw Error("本版单包上限 256 MiB，请分项目保存");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    f.file = "frames/" + i + ".img";
+    f.sha256 = await hash(bytes);
+    delete f.url;
+    delete f.key;
+    entries[f.file] = bytes;
+  }
+  entries["project.json"] = fflate.strToU8(JSON.stringify(s));
+  download(
+    new Blob([fflate.zipSync(entries, { level: 0 })], {
+      type: "application/zip",
+    }),
+    "Sentinel-" + s.frames[0].date + ".s2proj.zip",
+  );
+}
+function unpack(bytes) {
+  // Our archive uses STORE for precompressed imagery. Reject untrusted compressed entries before allocating.
+  let total = 0;
+  const seen = new Set();
+  const files = fflate.unzipSync(bytes, {
+    filter(f) {
+      if (
+        f.compression !== 0 ||
+        !/^(project\.json|frames\/\d+\.img)$/.test(f.name) ||
+        seen.has(f.name) ||
+        f.originalSize !== f.size ||
+        seen.size > 2000
+      )
+        throw Error("文件结构不支持");
+      seen.add(f.name);
+      total += f.size;
+      if (total > 270 * 1024 ** 2) throw Error("展开体积过大");
+      return true;
+    },
+  });
+  const p = JSON.parse(fflate.strFromU8(files["project.json"]));
+  if (p.schemaVersion !== 1 || !Array.isArray(p.frames) || !p.frames.length)
+    throw Error("项目版本无效");
+  return { files, p };
+}
+async function localFrame(blob, f) {
+  const b = await createImageBitmap(blob);
+  let w = b.width,
+    h = b.height;
+  b.close();
+  if (!w || !h || w * h > 50e6) throw Error("单幅影像过大");
+  if (!/^\d{4}-\d\d-\d\d$/.test(f.date) || !Number.isFinite(Date.parse(f.date)))
+    throw Error("日期无效");
+  const frame = {
+    id: String(f.id)
+      .replace(/[^A-Za-z0-9_]/g, "")
+      .slice(0, 120),
+    tiles:
+      String(f.tiles || "本地")
+        .replace(/[^A-Za-z0-9 +_]/g, "")
+        .slice(0, 80) || "本地",
+    date: f.date,
+    w,
+    h,
+    blob,
+    off: !!f.off,
+    star: !!f.star,
+    key: crypto.randomUUID(),
+  };
+  for (let k of ["cloud", "shadow", "coverage"])
+    if (Number.isFinite(f[k])) frame[k] = f[k];
+  return frame;
+}
+async function importFiles(input) {
+  const chosen = [...input.files];
+  if (!chosen.length) return;
+  if (chosen.reduce((n, f) => n + f.size, 0) > 270 * 1024 ** 2)
+    throw Error("导入上限 270 MiB");
+  let list = [],
+    s = {},
+    config = { title: "本地影像", city: 0 };
+  if (chosen[0].name.endsWith(".zip")) {
+    const { files, p } = unpack(new Uint8Array(await chosen[0].arrayBuffer()));
+    s = p;
+    for (const f of p.frames) {
+      const bytes = files[f.file];
+      if (!bytes || (await hash(bytes)) !== f.sha256)
+        throw Error("校验失败，原项目已保留");
+      list.push(
+        await localFrame(
+          new Blob([bytes], {
+            type: bytes[0] === 137 ? "image/png" : "image/jpeg",
+          }),
+          f,
+        ),
+      );
+    }
+    config.title = String(p.title).slice(0, 64);
+    const c = p.config;
+    if (
+      c?.grid &&
+      Number.isInteger(c.city) &&
+      places[c.city] &&
+      [0, 1, 2].includes(c.method) &&
+      Array.isArray(c.values) &&
+      c.values.length === 4 &&
+      c.values.every(Number.isFinite) &&
+      [c.from, c.to].every((d) => /^\d{4}-\d\d-\d\d$/.test(d)) &&
+      Number.isFinite(c.cloud) &&
+      [720, 1080, 1440].includes(c.width)
+    ) {
+      const grid = gridFor(c.method, c.values);
+      if (JSON.stringify(grid) === JSON.stringify(c.grid))
+        config = { ...c, grid, title: config.title };
+    }
+  } else {
+    for (const f of chosen) {
+      const m = f.name.match(/(20\d\d)[_-]?(\d\d)[_-]?(\d\d)/);
+      if (!m) throw Error("文件名需要包含 YYYYMMDD 或 YYYY-MM-DD 日期");
+      const d = m.slice(1).join("-");
+      let blob = f;
+      if (/\.tiff?$/i.test(f.name)) {
+        const tif = await GeoTIFF.fromBlob(f),
+          im = await tif.getImage();
+        if (im.getSamplesPerPixel() < 3) throw Error("仅支持 RGB 真彩色 TIFF");
+        const canvas = document.createElement("canvas"),
+          w = (canvas.width = Math.min(1440, im.getWidth())),
+          h = (canvas.height = Math.round(
+            (w * im.getHeight()) / im.getWidth(),
+          ));
+        if (h > 4096) throw Error("请先裁剪 TIFF");
+        const data = await im.readRGB({ width: w, height: h }),
+          ctx = canvas.getContext("2d"),
+          img = ctx.createImageData(w, h);
+        for (let i = 0; i < w * h; i++) {
+          img.data.set(data.subarray(i * 3, i * 3 + 3), i * 4);
+          img.data[i * 4 + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        blob = await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.95));
+      }
+      list.push(
+        await localFrame(blob, { date: d, id: "LOC_" + crypto.randomUUID() }),
+      );
+    }
+  }
+  for (const f of list) await db("cache", f.key, f);
+  await persist();
+  useProject(crypto.randomUUID());
+  showFrames(list, config);
+  now = Number.isInteger(s.now) && ids.includes(s.now) ? s.now : 0;
+  mode = [0, 1, 2, 3].includes(s.mode) ? s.mode : 0;
+  if ([250, 500, 900, 1500].includes(s.delay)) delay = s.delay;
+  cut = Number.isFinite(s.cut) ? Math.max(0, Math.min(100, s.cut)) : 50;
+  $("guides").checked = !!s.safe;
+  if (config.grid) draft = config;
+  draw();
+  await persist();
+  closeDlg();
+}
+async function project() {
+  modal(
+    "项目与归档",
+    '<p>本浏览器自动保存。清理网站数据前请导出完整包。</p><label>最近项目<select id="recent"></select></label><button id="reopen">打开选中项目</button><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="note" id="packNote">完整包包括当前素材与收藏、排除和播放设置。</div>',
+    "导出完整包",
+    () => run(exportPack),
+  );
+  const msg = $("packNote");
+  async function run(fn) {
+    try {
+      msg.textContent = "处理中…";
+      await fn();
+      msg.textContent = "打包完成，请检查浏览器下载记录";
+    } catch (e) {
+      msg.textContent = e.message;
+    }
+  }
+  $("files").onchange = (e) => run(() => importFiles(e.target));
+  await persist();
+  const rows = await db("projects", null).catch(() => []);
+  if (!msg.isConnected) return;
+  rows
+    .sort((a, b) => b.time - a.time)
+    .forEach((p, i) =>
+      $("recent").add(new Option(p.title + " · " + p.frames.length + " 张", i)),
+    );
+  $("reopen").onclick = () =>
+    run(async () => {
+      await switchProject(rows[+$("recent").value]);
+      closeDlg();
+    });
+}
+async function boot() {
+  try {
+    const key = localStorage.getItem(scope) || "samples";
+    const s = await db("projects", key);
+    if (s) await switchProject(s);
+  } catch (e) {
+    say("未恢复项目：" + e.message);
+  }
+  ready = true;
+  draw();
+}
+boot();

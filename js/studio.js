@@ -54,6 +54,7 @@ function fil(n) {
   draw();
 }
 function draw() {
+  window.scheduleSave?.();
   $("filter").innerHTML = buttons(["全部", "收藏", "已排除"], filter, "fil");
   $("modes").innerHTML = buttons(modes, mode, "change");
   $("count").textContent = active().length + "/" + ids.length;
@@ -286,23 +287,6 @@ function region(i) {
     ) +
     stat("模型", "SEN2SRLite ×4");
 }
-function project() {
-  modal(
-    "项目与归档",
-    "<p>太原城区 · 春季观察</p>" +
-      stat("入选 / 已排除", active().length + " / " + off.size) +
-      stat("收藏", fav.size + " 张") +
-      '<label>归档方式<select id="pack"><option>完整离线包</option><option>轻量配置包</option><option>导入历史项目</option></select></label><div id="detail" class="note">交互演示，不读写本地文件。</div>',
-    "查看说明",
-    () => {
-      $("detail").textContent = [
-        "含素材、选片、排版和校验清单，换机可复用。",
-        "只含配置及素材引用，换机需重新关联。",
-        "支持规划中的 .s2proj.zip 和旧版 frames 目录。",
-      ][$("pack").selectedIndex];
-    },
-  );
-}
 function output() {
   modal(
     "导出作品 · 预览",
@@ -333,7 +317,7 @@ document.onkeydown = (e) => {
     return;
   if (e.key === "ArrowLeft") step(-1);
   if (e.key === "ArrowRight") step(1);
-  if (e.key.toLowerCase() === "d") exclude();
+  if (e.key.toLowerCase() === "d" || e.key === "Delete") exclude();
   if (e.key === " " && e.target.tagName !== "BUTTON") {
     e.preventDefault();
     star(now);
