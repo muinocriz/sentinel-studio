@@ -35,7 +35,9 @@ function showFrames(list, config) {
   ).textContent = title;
   document.querySelector("h1 + small").textContent = config.grid
     ? config.grid.w / 1000 + " × " + config.grid.h / 1000 + " km"
-    : "本地素材";
+    : list[0].url
+      ? "太原 · 30 × 40 km"
+      : "本地素材";
   document.querySelector(".navhint").textContent =
     list[0].date + " — " + list.at(-1).date;
   document.querySelector("aside:last-child .info").textContent =

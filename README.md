@@ -1,14 +1,25 @@
-# 观时 · Sentinel-2 兴趣区域工坊
+# Sentinel Studio · 哨兵二号影像工坊
 
-面向 GitHub Pages 的静态交互原型，工作名“观时”。双击 index.html 即可体验。随包提供三张太原实拍样例，无 CDN、无密钥、无运行时安装步骤。正式使用请通过 Pages 或 localhost 打开，以获得稳定的浏览器存储和安全上下文。
+在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
 
-推荐路径：切换三张日期 → 排除并恢复 → 进入双图拖动分界 → 打开一键高清检查局部参数 → 预览延时 → 查看项目归档选项。查询将访问 Earth Search，取图读取公开切片。项目保存在本浏览器，清理站点前请导出 ZIP。
+## 快速开始
 
-- AI 接手先读 [AGENTS.md](AGENTS.md)
-- [产品设计 v0.3](docs/REQUIREMENTS.md)
-- [技术边界](docs/ARCHITECTURE.md) · [交互约定](docs/INTERACTIONS.md)
-- [Pages 发布](docs/PAGES.md) · [验收表](docs/QA.md) · [待办](docs/ROADMAP.md)
-- [样例来源](docs/DATA.md) · [更新日志](CHANGELOG.md)
+使用 GitHub Pages 或在父目录运行 `python -m http.server 8080 --bind 127.0.0.1`，再打开 http://127.0.0.1:8080/sentinel-studio/ 。直接双击 HTML 会受文件来源限制，项目存储、离线与导出请用 HTTPS 或 localhost。
 
-目录根直接对应 Pages 发布根。目标仓库 muinocriz/sentinel-studio，Pages 尚未核实。没有 package.json，当前不需要 npm build。
-检索依赖 proj4 2.15.0，保留于 vendor。公开目录可实时查询，样片为离线入口。
+1. 首屏有三张太原历史样片。点「双图对比」拖动分隔线，或选「延时视频」→「导出作品」。
+2. 点「查询历史影像」，设置范围和日期。展开地图可点两个角，或直接输入坐标。联网加载 OpenStreetMap 底图为可选操作。
+3. 查询 AWS 公开目录，勾选过境，选目标宽度再取图。先从一个月、少量日期开始。完成后点「打开成功帧」。面积较大时按 2160 px 限制预览高度，不放大低分辨率来源。
+4. 在「批量复核」按区域云量和云影筛选。确认后才应用，回收站只隐藏，不释放文件空间。按 D 切换排除，Delete 移入回收站，Ctrl+Z 撤销最近选片，空格收藏。
+5. 「项目」可以打开最近记录，导入含日期的本地 JPG、PNG、RGB TIFF 或完整项目包。支持文件名 YYYYMMDD、YYYY-MM-DD。浏览器按站点保存，清理站点或换机之前先导出 .s2proj.zip。单包当前限制 256 MiB 素材。
+6. 首次联网完成应用缓存后可离线重开、浏览已存项目和导出。新影像、在线底图和目录仍需要网络。首次在新电脑打开需联网加载应用。
+
+## 已交付与边界
+
+- **真实功能**：六城预设、三种矩形输入、按月份和间隔筛选、同过境 COG 真彩色取图、跨幅拼接、SCL 区域估计、选帧、项目恢复、单图/双图/四季拼图、带 Markdown 的图文包、H.264 MP4、VP9 WebM 或 JPEG 序列。编码取决于浏览器，先用短片验证。
+- **CDSE**：在官网完成登录，手动下载后从「项目」导入兼容文件。网页不持有账户凭据，不直接读取 SAFE，普通本地导入须自行保证各图片范围一致。
+- **实验与待办**：一键高清仅展示参数，无 GPU 推理。NDVI、自动匀色、地标和独立多作品管理待开发。SCL 为预览采样估计，最小覆盖率 98%，不适合精密测量。批量能力受网络和浏览器内存限制。
+- **数据与隐私**：检索会向 Earth Search 发送选区和日期，取图访问 AWS，打开地图会请求 OSM。项目 ZIP 不上传服务器。已内置的示例带日期与来源文字。
+
+## 维护
+
+[AI 开发入口](AGENTS.md) · [需求](docs/REQUIREMENTS.md) · [架构](docs/ARCHITECTURE.md) · [交互](docs/INTERACTIONS.md) · [部署](docs/PAGES.md) · [验收](docs/QA.md) · [进度](docs/ROADMAP.md) · [数据与依赖](docs/DATA.md) · [变更记录](CHANGELOG.md)

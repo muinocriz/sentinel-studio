@@ -1,6 +1,6 @@
 # 架构决策记录
 
-当前原型只含一个自包含 HTML。未来功能按以下边界逐步实现，不要求先搭建所有模块。
+静态入口 index.html。js 下 catalog 和 map 管取景与目录，tiles 和 batch 负责取图，review 管批量决策，studio 管预览，art 和 video 负责导出，projects 负责归档。以下为目标边界，当前栅格采样在主线程分段让出，Worker 待迁移。
 
 | 责任 | 输入 | 输出与失败语义 |
 |---|---|---|

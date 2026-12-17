@@ -647,6 +647,21 @@
     #quality label:has(input:checked) {
       background: #eff7f3;
     }
+    @media (max-width: 560px) {
+      header .badge {
+        display: none;
+      }
+      header .brand {
+        font-size: 16px;
+      }
+      header .logo {
+        width: 27px;
+      }
+      header button {
+        font-size: 12px;
+        padding: 7px;
+      }
+    }
   </style>
   <header>
     <svg class="logo" viewBox="0 0 36 36">
@@ -731,7 +746,7 @@
           ><small>AI ×4</small>
         </div>
         <p>选取局部或整帧，查看 10 m 到 2.5 m 的超分方案。</p>
-        <button class="pri full" onclick="hd()">选择高清范围</button>
+        <button class="pri full" onclick="hd()">高清参数演示</button>
       </div>
       <div class="rule"></div>
       <div class="line">
@@ -767,4 +782,11 @@
   <script src="./js/video.js"></script>
   <script src="./js/review.js"></script>
   <script src="./js/projects.js"></script>
+  <script>
+    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker
+        .register("./sw.js", { updateViaCache: "none" })
+        .catch(() => say("离线资源不可用，仍可在线使用"));
+    }
+  </script>
 </html>
