@@ -1,12 +1,23 @@
-# GitHub Pages 交付
+# GitHub Pages 交付与旧版排查
 
-当前交付为静态源码，使用 HTTPS 或 localhost。推送代码并不自动启用 Pages。发布前确认样例和文档均允许公开。
+仓库 [muinocriz/sentinel-studio](https://github.com/muinocriz/sentinel-studio) 使用静态资源，预期入口为 [Sentinel Studio](https://muinocriz.github.io/sentinel-studio/)。推送 master 仅说明源码已更新，实际部署状态另查 Pages 记录。
 
-1. 将解压后的目录内容放入目标仓库发布根，确保 index.html 与 .nojekyll 在同一层，避免多套一层文件夹。若不希望公开开发文档，可发布入口及全部运行资源（含 assets、vendor、js、sw.js 与对应许可证）。
-2. 在仓库 Settings → Pages 选择从分支发布，选择实际分支与 /(root)。切勿覆盖已有站点。站点访问地址通常为 https://<owner>.github.io/<repo>/。
-3. 在部署结果检查入口、刷新、移动端、浏览器控制台及下载请求。仅回退相应版本，不清空用户缓存。
+## 发布清单
 
-正式构建建议使用 Vite 相对 base、哈希路由或页内状态。按 import.meta.url 解析 Worker、WASM 与模型资源。禁止从域名根绝对定位文件。离线缓存以项目路径限制作用域，按版本更新应用外壳，不主动清理其他项目。GitHub Pages 同一用户域下多个仓库可能共享同源存储，键名和数据库按项目命名，敏感信息不放同源存储。运行时检查隔离与多线程可用性，提供单线程方案。
+1. 确认 Pages 发布源对应 master 根目录或等效发布工作流。保留根目录 index.html、sw.js、.nojekyll（如有）、cdse-callback.html，以及 js、vendor、assets、models 和依赖许可。tools 中的模型转换脚本不参与网页运行。
+2. 资源按仓库子路径解析。默认 ONNX 位于 models/sen2sr-lite-rgbn-x4.onnx，随站发布，按需下载。模型更新需同步 js/hd-worker.js 中的 SHA-256、文件字节数及 [来源说明](DATA.md)。运行库按需从 jsDelivr 获取。
+3. 应用资源变动时同步 index.html 的版本号和 sw.js 的缓存版本、资源清单。单纯补文档不改变应用版本。静态缓存使用批量写入，清单中的文件缺失可能导致新 Service Worker 安装失败。
+4. 使用 CDSE 时，公开客户端的回调地址需与页面显示的完整 HTTPS 路径一致，包括仓库子目录和 cdse-callback.html。不得在静态资源内加入密码或客户端密钥。
 
-参考 https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
-所有应用资源在 sw.js 里按白名单缓存。每次改动应用文件同步更新版本，测试断网刷新。私有仓库可用的 Pages 权限与可见性应在发布前单独确认。
+## 页面仍显示旧版
+
+1. 对照右上角版本、[更新日志](../CHANGELOG.md)和 Pages 实际部署提交。文档提交可能比应用版本新。先确认正在访问正确域名及仓库路径。
+2. 若发布已完成，关闭该项目所有标签页再重新打开。当前 Service Worker 没有主动跳过等待阶段，已有页面可能继续使用旧外壳。可用独立浏览器配置作对照。
+3. 仍未更新时查看开发者工具中的 Service Worker 状态和静态请求，关注安装失败、等待激活、路径错误及资源 404。仅模型加载失败时检查模型响应和摘要、运行库网络、WebGPU 及设备能力。
+4. **不要直接清除站点数据**。清理前导出项目并单独保存增强 PNG。IndexedDB 与应用缓存用途不同，同域其他项目也可能受到影响。
+
+## 离线范围
+
+应用外壳按项目路径隔离，默认模型另行缓存。已加载的工作台与已存素材可用于离线浏览。目录、在线底图、缺失波段、CDSE 以及首次运行库加载仍依赖网络。部署验收见 [QA](QA.md)。
+
+[GitHub Pages 发布源参考](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
