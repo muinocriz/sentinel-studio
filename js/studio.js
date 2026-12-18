@@ -258,38 +258,6 @@ const places = [
   ["深圳", 114.057, 22.543],
   ["成都", 104.066, 30.572],
 ];
-function hd() {
-  mode = 0;
-  zoom = 1;
-  local = true;
-  modal(
-    "一键高清 · 参数预览",
-    "<p>" +
-      date(now) +
-      '　原生 10 m → AI 2.5 m</p><div class="seg" id="region"></div><div class="line gap"><div style="width:90px;height:120px;position:relative;overflow:hidden;border-radius:5px"><img width="90" src="' +
-      photos[now] +
-      '"><div class="crop" id="box"></div></div><div id="calc" style="flex:1;margin-left:14px"></div></div><div class="note">需要重新读取 B04、B03、B02、B08 原始切片。样例 JPG 不能直接用于模型。<br>原型未检测 GPU，不下载、不执行超分。</div>',
-    "查看处理步骤",
-    () => {
-      $("calc").innerHTML =
-        "<p>① 检查设备与缓存<br>② 获取同次过境的四波段数据<br>③ 分块推理并裁去重叠边缘<br>④ 与原图卷帘对比，标注 AI 推断</p>";
-    },
-  );
-  region(0);
-}
-function region(i) {
-  $("box").hidden = !!i;
-  local = !i;
-  paint();
-  $("region").innerHTML = buttons(["局部示意", "整帧"], i, "region");
-  $("calc").innerHTML =
-    stat("范围", i ? "整帧" : "局部") +
-    stat(
-      "预计输出",
-      current ? "待原始数据确认" : i ? "12000 × 16000" : "5520 × 6400",
-    ) +
-    stat("模型", "SEN2SRLite ×4");
-}
 document.onkeydown = (e) => {
   if (!$("dlg").open && e.ctrlKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
