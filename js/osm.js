@@ -46,31 +46,57 @@ const studioOSM = (() => {
     }).catch(()=>undefined);
   }
 
-  async function request(q){
+  // Keep the two layers off the same busy server, even during failover.
+  const busy=new Map();
+  const retryAfter=new Map();
+  async function request(q,kind){
+    const order=kind==="labels"?[endpoints[1],endpoints[2],endpoints[0]]:[...endpoints];
     const failures=[];
-    for(const url of endpoints){
+    while(order.length){
+      const now=Date.now();
+      const available=order.filter(url=>!busy.has(url)&&(retryAfter.get(url)||0)<=now);
+      if(!available.length){
+        const active=order.filter(url=>busy.has(url)&&(retryAfter.get(url)||0)<=now);
+        if(active.length){
+          await Promise.race(active.map(url=>busy.get(url)));
+          continue;
+        }
+        for(const url of order)failures.push(new URL(url).hostname+" 上次请求限流，稍后重试");
+        break;
+      }
+      const url=available[0];
+      order.splice(order.indexOf(url),1);
+      let release;
+      busy.set(url,new Promise(resolve=>{release=resolve}));
       const ctrl=new AbortController();
-      const timer=setTimeout(()=>ctrl.abort(),11000);
+      const timer=setTimeout(()=>ctrl.abort(),22000);
       try{
         const res=await fetch(url,{
-          method:"POST",body:new URLSearchParams({data:q}),signal:ctrl.signal,
+          method:"POST",headers:{Accept:"application/json"},body:new URLSearchParams({data:q}),signal:ctrl.signal,
           credentials:"omit",referrerPolicy:"no-referrer"
         });
         if(!res.ok){
+          if(res.status===429)retryAfter.set(url,Date.now()+60000);
           const reason={400:"查询被拒绝",403:"访问受限",429:"限流",502:"网关异常",503:"服务不可用",504:"网关超时"};
           throw Error("HTTP "+res.status+" "+(reason[res.status]||"请求失败"));
         }
-        const data=await res.json();
+        const body=await res.text();
+        if(!body.trim())throw Error("HTTP "+res.status+" 空响应");
+        if(/^\s*</.test(body)){
+          const format=/^\s*(?:<!doctype html|<html|<head|<body)/i.test(body)?"HTML 网页":"XML 或其他标记内容";
+          throw Error("HTTP "+res.status+" 返回"+format);
+        }
+        const data=JSON.parse(body);
         if(data?.remark)throw Error(/timed out|timeout/i.test(data.remark)?"服务端查询超时":"返回不完整 · "+String(data.remark).slice(0,90));
         if(!Array.isArray(data?.elements))throw Error("缺少 elements 数据");
         return data;
       }catch(e){
-        const reason=ctrl.signal.aborted?"请求超时（11 秒）":
-          e instanceof SyntaxError?"响应不是有效 JSON":
+        const reason=ctrl.signal.aborted?"请求超时（22 秒）":
+          e instanceof SyntaxError?"JSON 格式异常或响应不完整":
           e instanceof TypeError?(navigator.onLine===false?"浏览器离线":"网络连接或跨域受限"):e.message;
         failures.push(new URL(url).hostname+" "+reason);
         if(navigator.onLine===false)break;
-      }finally{clearTimeout(timer)}
+      }finally{clearTimeout(timer);busy.delete(url);release()}
     }
     throw Error(failures.join("；"));
   }
@@ -83,12 +109,12 @@ const studioOSM = (() => {
     const types="motorway|trunk|primary"+(span<=60000?"|secondary":"")+(span<=20000?"|tertiary|residential|unclassified|living_street":"");
     const landmarks=span>60000?"city|town":"city|town|suburb|village";
     const extra=span>60000?"":'nwr["tourism"~"^(attraction|museum|viewpoint)$"]["name"];nwr["railway"="station"]["name"];nwr["historic"="monument"]["name"];';
-    const q='[out:json][timeout:9][bbox:'+bbox+'];'+(kind==="lines"?'way["highway"~"^('+types+')(_link)?$"];out geom('+bbox+');':'(node["place"~"^('+landmarks+')$"]["name"];'+extra+');out center;');
+    const q='[out:json][timeout:16][bbox:'+bbox+'];'+(kind==="lines"?'way["highway"~"^('+types+')(_link)?$"];out skel geom('+bbox+') qt;':'(node["place"~"^('+landmarks+')$"]["name"];'+extra+');out center;');
     function point(p){
       const [x,y]=proj.forward([p.lon,p.lat]);
       return [(x-g.l)/g.w,(g.t-y)/g.h];
     }
-    const data=await request(q);
+    const data=await request(q,kind);
     const lines=[],labels=[];
     for(const e of data.elements){
       if(e.geometry){

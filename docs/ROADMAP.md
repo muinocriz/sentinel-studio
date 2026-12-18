@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.55.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.55.1**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.55.1 OSM 请求调度与超时处理
+
+路网和地标优先使用不同节点，同一页面每个节点同时只处理一个请求。查询预算调整为 16 秒，客户端每次最多等待响应 22 秒。路网省略标签并按空间顺序返回。区分空响应、网页、其他标记内容与 JSON 解析错误。
 
 ## 0.55.0 大幅高清影像分级预览
 
