@@ -662,6 +662,13 @@
         padding: 7px;
       }
     }
+    #hdOptions{border:0;margin:0;padding:0;min-width:0}
+    #hdMap{position:relative;width:fit-content;max-width:100%;margin:auto;overflow:hidden;touch-action:none;cursor:crosshair;user-select:none}
+    #hdImage{display:block;max-height:32dvh;max-width:100%;width:auto;height:auto}
+    #hdRect{position:absolute;outline:2px solid #aaff90;outline-offset:-2px;box-shadow:0 0 0 100vmax #00151080;cursor:grab}
+    #hdMap:active #hdRect{cursor:grabbing}
+    #hdGeo,#hdOptions details{margin:9px 0;font-size:13px}
+    #hdOptions summary{cursor:pointer;color:var(--g)}
   </style>
   <header>
     <svg class="logo" viewBox="0 0 36 36">

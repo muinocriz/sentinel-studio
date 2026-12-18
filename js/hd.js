@@ -1,30 +1,33 @@
 const hdWorkerURL=new URL('hd-worker.js',document.currentScript.src);
-let hdPosition=[50,50];
+let hdPosition=[.5,.5];
 function hd(){
   const f=frames[now], g=current?.grid;
   if(!hasSource(f)) return say('请先取回 AWS 影像，样片和本地 RGB 缺少原始波段');
   const W=Math.floor(g.w/10),H=Math.floor(g.h/10);
+  const w=Math.min(384,W),h=Math.min(384,H);
+  let x=Math.round(hdPosition[0]*(W-w)), y=Math.round(hdPosition[1]*(H-h));
   function area(){
-    const all=$('hdArea').selectedIndex===1;
-    const w=all?W:Math.min(384,W),h=all?H:Math.min(384,H);
-    hdPosition=['hdX','hdY'].map(id=>+$(id).value);
-    const [x,y]=hdPosition.map((v,i)=>Math.round(v*(i?H-h:W-w)/100));
+    if($('hdArea').selectedIndex===1) return g;
     return {l:g.l+x*10,t:g.t-y*10,w:w*10,h:h*10,epsg:g.epsg};
   }
   function describe(){
-    const roi=area(), w=roi.w/10,h=roi.h/10;
-    $('hdAxes').hidden=$('hdArea').selectedIndex===1;
-    $('hdPlan').textContent=w+' × '+h+' → '+w*4+' × '+h*4+
-      ' px · 含缓冲原始约 '+((w+32)*(h+32)*8/1048576).toFixed(1)+
-      ' MiB，实际流量随分块变化。无推断缓存。'+
-      (w>1024||h>1024?'整帧超过实验上限，请选局部。':'');
-    $('ok').disabled=w>1024||h>1024||!w||!h||!navigator.gpu||!isSecureContext;
+    const roi=area(), width=roi.w/10,height=roi.h/10;
+    const [lon,lat]=proj4(zoneCRS(g.epsg),'EPSG:4326',[roi.l+roi.w/2,roi.t-roi.h/2]);
+    $('hdAxes').hidden=roi===g;
+    Object.assign($('hdRect').style,{left:x/W*100+'%',top:y/H*100+'%',width:w/W*100+'%',height:h/H*100+'%'});
+    $('hdGeo').textContent='中心经度 '+lon.toFixed(5)+'° · 纬度 '+lat.toFixed(5)+'° · '+(roi.w*roi.h/1e6).toFixed(2)+' km²';
+    const oversized=width>1024||height>1024;
+    $('hdPlan').textContent=width+' × '+height+' → '+width*4+' × '+height*4+
+      ' px · 含缓冲原始约 '+((width+32)*(height+32)*8/1048576).toFixed(1)+
+      ' MiB，实际流量随分块变化。'+(oversized?'整帧超过实验上限，请选局部。':'');
+    $('ok').disabled=oversized||!width||!height||!navigator.gpu||!isSecureContext;
   }
   processingDialog('一键高清 · '+f.date,
     '<fieldset id="hdOptions"><label>范围<select id="hdArea"><option>局部</option><option>整帧</option></select></label>'+
-    '<div id="hdAxes">'+['X','Y'].map((axis,i)=>'<label>'+axis+' 位置<input type="range" id="hd'+axis+'" value="'+hdPosition[i]+'"></label>').join('')+'</div>'+
-    '<label>可选：使用本地 ONNX 替代默认模型<input type="file" id="hdModel" accept=".onnx"></label></fieldset>'+
-    '<p id="hdPlan"></p><small>默认 SEN2SRLite ×4，首次约 3.71 MiB，校验后缓存。自选文件仅限可信 RGBN 反射率模型，输入 1×4×128×128，输出 1×4×512×512。按需从 jsDelivr 加载 ONNX Runtime Web。本地文件不会上传。尚未验证 SEN2SRLite 等价性。</small>',
+    '<div id="hdAxes"><div tabindex="0" id="hdMap" aria-label="移动高清区域，用方向键微调，按住 Shift 加速"><img id="hdImage" draggable="false" alt="当前帧"><div id="hdRect"></div></div><small>点击定位或拖动选框，方向键微调</small></div>'+
+    '<div id="hdGeo" aria-live="polite"></div><details><summary>高级设置 · 本地 ONNX</summary>'+
+    '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×512×512）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
+    '<p id="hdPlan"></p><b id="hdCache">默认 SEN2SRLite ×4 · 首次约 3.71 MiB</b><br><small>按需从 jsDelivr 加载运行库。尚未验证模型等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
@@ -38,6 +41,10 @@ function hd(){
           signal.addEventListener('abort',abort,{once:true});
           worker.onerror=()=>reject(Error('Worker 加载或设备运行失败'));
           worker.onmessage=e=>{
+            if(e.data.progress){
+              if(!signal.aborted) $('hdCache').textContent=e.data.progress;
+              return;
+            }
             signal.removeEventListener('abort',abort);
             e.data.error?reject(Error(e.data.error)):resolve(e.data);
           };
@@ -97,7 +104,43 @@ function hd(){
         status.textContent='左原图 · 右 AI 推断 · 模型 '+hash.slice(0,12);
       }finally{worker.terminate();controls.disabled=false;}
     },'加载并预检模型');
-  $('hdOptions').oninput=describe;
+  const map=$('hdMap'),rect=$('hdRect');
+  $('hdImage').src=photos[now];
+  function move(left,top){
+    if($('hdOptions').disabled) return;
+    x=Math.max(0,Math.min(W-w,Math.round(left)));
+    y=Math.max(0,Math.min(H-h,Math.round(top)));
+    if(W>w) hdPosition[0]=x/(W-w);
+    if(H>h) hdPosition[1]=y/(H-h);
+    describe();
+  }
+  function point(e){
+    const b=map.getBoundingClientRect();
+    return [(e.clientX-b.left)*W/b.width,(e.clientY-b.top)*H/b.height];
+  }
+  let offset;
+  map.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||$('hdOptions').disabled) return;
+    const [a,b]=point(e);
+    offset=e.target===rect?[a-x,b-y]:[w/2,h/2];
+    map.setPointerCapture(e.pointerId);
+    move(a-offset[0],b-offset[1]);
+  };
+  map.onpointermove=e=>{
+    if(!map.hasPointerCapture(e.pointerId)) return;
+    const [a,b]=point(e);
+    move(a-offset[0],b-offset[1]);
+  };
+  map.onkeydown=e=>{
+    const d=e.shiftKey?10:1;
+    const delta={ArrowLeft:[-d,0],ArrowRight:[d,0],ArrowUp:[0,-d],ArrowDown:[0,d]}[e.key];
+    if(delta){e.preventDefault();move(x+delta[0],y+delta[1]);}
+  };
+  $('hdArea').onchange=describe;
+  $('hdModel').onchange=()=>{
+    $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
+  };
+
   describe();
   if(!navigator.gpu||!isSecureContext) $('processingStatus').textContent='当前环境不支持安全上下文 WebGPU';
 }

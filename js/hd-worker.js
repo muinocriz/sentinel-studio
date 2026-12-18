@@ -8,34 +8,56 @@ async function sha256(bytes){
   return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
 }
 
+const report=progress=>postMessage({progress});
 async function builtin(){
+  report('检查 SEN2SRLite 缓存…');
   let cache;
   try{
     cache=await caches.open('sentinel-studio-model:'+new URL('.',modelURL).href);
     const hit=await cache.match(modelURL);
     if(hit){
       const bytes=await hit.arrayBuffer();
-      if(await sha256(bytes)===digest) return {bytes,hash:digest};
+      if(await sha256(bytes)===digest){
+        report('SEN2SRLite · 已使用本地缓存，校验通过');
+        return {bytes,hash:digest};
+      }
       await cache.delete(modelURL);
     }
   }catch{
     // Private browsing and quota limits must not block an in-memory session.
     cache=null;
   }
+  report('正在下载 SEN2SRLite…');
   const response=await fetch(modelURL,{cache:'no-store',redirect:'error'});
   if(!response.ok) throw Error('默认模型下载失败 HTTP '+response.status);
-  const bytes=await response.arrayBuffer();
+  const reader=response.body.getReader(), bytes=new ArrayBuffer(3888225);
+  const view=new Uint8Array(bytes);
+  let received=0,last=-1;
+  while(true){
+    const {done,value}=await reader.read();
+    if(done) break;
+    if(received+value.length>view.length) throw Error('模型文件尺寸异常');
+    view.set(value,received);
+    received+=value.length;
+    const percent=Math.floor(received*100/view.length);
+    if(percent!==last) report('下载 SEN2SRLite · '+percent+'%');
+    last=percent;
+  }
+  report('正在校验模型…');
   if(await sha256(bytes)!==digest)
     throw Error('默认模型 SHA-256 不匹配，请刷新页面或选择本地模型');
+  let stored=false;
   if(cache){
     try{
       await cache.put(modelURL,new Response(bytes));
+      stored=true;
       for(const key of await cache.keys()){
         const url=new URL(key.url);
         if(url.pathname===modelURL.pathname && key.url!==modelURL.href) await cache.delete(key);
       }
     }catch{ /* Storage is optional. */ }
   }
+  report(stored?'SEN2SRLite · 已校验并缓存':'SEN2SRLite · 已校验，仅本次加载');
   return {bytes,hash:digest};
 }
 async function predict(data){
