@@ -21,7 +21,26 @@ function hdPNG(width,height){
   const ihdr=new Uint8Array(13),view=new DataView(ihdr.buffer);
   view.setUint32(0,width);view.setUint32(4,height);ihdr.set([8,6],8);
   chunk('IHDR',ihdr);
-  const stream=new fflate.Zlib({level:3},data=>chunk('IDAT',data));
+  const stream=new fflate.Zlib({level:6},data=>chunk('IDAT',data));
+  // PNG predictors use the previous unfiltered scanline, even across stripes.
+  const prev=new Uint8Array(width*4);
+  const sub=new Uint8Array(prev.length),up=new Uint8Array(prev.length);
+  function filterRow(row,scan,offset){
+    let rawScore=0,subScore=0,upScore=0;
+    for(let i=0;i<row.length;i++){
+      const v=row[i];
+      sub[i]=v-(i>=4?row[i-4]:0);
+      up[i]=v-prev[i];
+      // Score residuals as signed bytes, as recommended for adaptive filters.
+      rawScore+=Math.abs((v<<24)>>24);
+      subScore+=Math.abs((sub[i]<<24)>>24);
+      upScore+=Math.abs((up[i]<<24)>>24);
+    }
+    const method=rawScore<=Math.min(subScore,upScore)?0:subScore<=upScore?1:2;
+    scan[offset]=method;
+    scan.set(method===0?row:method===1?sub:up,offset+1);
+    prev.set(row);
+  }
   let rows=0;
   return {
     append(ctx,n){
@@ -30,7 +49,7 @@ function hdPNG(width,height){
         const count=Math.min(32,n-y);
         const pixels=ctx.getImageData(0,y,width,count).data;
         const scan=new Uint8Array((stride+1)*count);
-        for(let k=0;k<count;k++) scan.set(pixels.subarray(k*stride,(k+1)*stride),k*(stride+1)+1);
+        for(let k=0;k<count;k++) filterRow(pixels.subarray(k*stride,(k+1)*stride),scan,k*(stride+1));
         rows+=count;
         stream.push(scan,rows===height);
       }
