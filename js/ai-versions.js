@@ -81,6 +81,90 @@ const AI = (() => {
     }
     return versions.length?(versions.some(v=>v.full)?'整帧':'局部')+' · '+notice:'';
   }
+  let dialogSize=null;
+  function sizeDialog(){
+    const dlg=$('dlg'),expand=document.createElement('button');
+    const grip=document.createElement('button');
+    dlg.classList.add('aiDialog');
+    expand.className='flat';
+    expand.textContent='最大化';
+    dlg.querySelector('h2').after(expand);
+    grip.className='aiGrip';
+    grip.textContent='◢';
+    grip.title='拖动调整窗口大小，方向键微调';
+    grip.setAttribute('aria-label',grip.title);
+    dlg.append(grip);
+    function size(w,h){
+      const width=Math.min(innerWidth*.96,Math.max(310,w));
+      const height=Math.min(innerHeight*.96,Math.max(340,h));
+      dialogSize=[width,height];
+      dlg.style.width=width+'px';
+      dlg.style.height=height+'px';
+    }
+    if(dialogSize) size(...dialogSize);
+    expand.onclick=()=>{
+      const big=dlg.classList.toggle('aiMax');
+      expand.textContent=big?'还原':'最大化';
+      grip.hidden=big;
+    };
+    let origin;
+    grip.onpointerdown=e=>{
+      if(e.button!==0 || !e.isPrimary) return;
+      grip.setPointerCapture(e.pointerId);
+      origin=[e.clientX,e.clientY,dlg.offsetWidth,dlg.offsetHeight];
+    };
+    grip.onpointermove=e=>{
+      if(!grip.hasPointerCapture(e.pointerId))return;
+      size(origin[2]+2*(e.clientX-origin[0]),origin[3]+2*(e.clientY-origin[1]));
+    };
+    grip.onkeydown=e=>{
+      const step={ArrowLeft:[-20,0],ArrowRight:[20,0],ArrowUp:[0,-20],ArrowDown:[0,20]}[e.key];
+      if(!step)return;
+      e.preventDefault();
+      size(dlg.offsetWidth+step[0],dlg.offsetHeight+step[1]);
+    };
+    dlg.addEventListener('close',()=>{
+      dlg.classList.remove('aiDialog','aiMax');
+      dlg.style.removeProperty('width');
+      dlg.style.removeProperty('height');
+      clearCompare();
+    },{once:true});
+  }
+  let compareView;
+  function clearCompare(){
+    compareView?.destroy();
+    compareView=null;
+  }
+  function enableCompare(v,wrap,ai,native){
+    const stage=document.createElement('div');
+    stage.id='aiStage';
+    stage.innerHTML='<div class="view interactiveView" tabindex="0" aria-label="增强对照图"></div>'+
+      '<button class="north" title="回正方向" aria-label="回正方向"><span>N<br><b>▲</b></span></button>'+
+      '<output class="chip"></output><div class="tools"><button aria-label="放大">＋</button>'+
+      '<button aria-label="缩小">−</button><button aria-label="全部复位">⌖</button></div>';
+    wrap.replaceWith(stage);
+    stage.firstChild.append(wrap);
+    wrap.style.cssText='position:relative;line-height:0;flex:none';
+    const fitPair=()=>{
+      const k=Math.min(stage.clientWidth/v.roi.w,stage.clientHeight/v.roi.h);
+      wrap.style.width=k*v.roi.w+'px';
+      wrap.style.height=k*v.roi.h+'px';
+    };
+    fitPair();
+    const resize=new ResizeObserver(()=>{fitPair();controller.render();});
+    resize.observe(stage);
+    for(const img of [ai,native]){
+      Object.assign(img.style,{position:'absolute',inset:'0',width:'100%',height:'100%',objectFit:'fill'});
+    }
+    const chip=stage.querySelector('output');
+    const controller=imageViewport(stage.firstChild,()=>wrap,stage.querySelector('.north'),
+      (percent,angle)=>chip.textContent=percent+'% · '+angle+'°');
+    compareView={destroy(){resize.disconnect();controller.destroy();}};
+    stage.querySelectorAll('.tools button').forEach((button,index)=>{
+      button.onclick=()=>index===2?controller.reset():controller.scale(index===0?1.25:0.8);
+    });
+    controller.render();
+  }
   function show(v,out){
     const wrap=document.createElement('div'),slide=document.createElement('input');
     const ai=new Image(),native=new Image();
@@ -106,6 +190,7 @@ const AI = (() => {
     const info=document.createElement('p');
     info.textContent='左原片 · 右 '+kind(v)+' · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px · 模型 '+v.hash.slice(0,12);
     out.replaceChildren(wrap,slide,info,save);
+    if(out.id==='aiCompare') enableCompare(v,wrap,ai,native);
   }
   function manage(i){
     const group=state.get(frames[i]);
@@ -119,8 +204,10 @@ const AI = (() => {
         closeDlg();draw();
         await persist(group);
       });
+    sizeDialog();
     const select=$('aiVersions'),out=$('aiCompare'),remove=$('aiRemove');
     function preview(){
+      clearCompare();
       const item=group.items.find(v=>v.id===select.value);
       remove.hidden=!item;
       if(item) show(item,out);
@@ -155,7 +242,7 @@ const AI = (() => {
       }
       if(!select.isConnected || !$('dlg').open) return;
       $('ok').disabled=false;
-      if(!ok){out.textContent='未能保存删除操作，原版本仍保留。';return;}
+      if(!ok){clearCompare();out.textContent='未能保存删除操作，原版本仍保留。';return;}
       if(!items.length) closeDlg(); else options();
     };
     options();
