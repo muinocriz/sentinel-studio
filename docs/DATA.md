@@ -48,6 +48,6 @@ SCL 解码窗口独立保存在项目路径隔离的 IndexedDB，按图幅、处
 
 ## 可选导出资源
 
-仅在开启地图叠加时向 overpass-api.de 提交当前项目地理边界，查询 OpenStreetMap 现况道路与命名地标。无影像上传。样片使用上述固定网格，下载项目使用自身 UTM 网格，无坐标不启用。大范围简化为主干路和主要居民点，地标避让；数据并非历史快照。页面会话内最多缓存三个区域。来源与 ODbL 说明 https://www.openstreetmap.org/copyright 。
+仅在开启地图叠加时按需依次向 overpass-api.de、overpass.private.coffee、maps.vk.com 提交当前项目地理边界，查询 OpenStreetMap 现况道路与命名地标。无影像上传。样片使用上述固定网格，下载项目使用自身 UTM 网格，无坐标不启用。大范围简化为主干路和主要居民点，地标避让；数据并非历史快照。按投影、范围和图层缓存七天，内存最多六项，IndexedDB（sentinel-studio-osm-v1）最多 24 项，按写入时间淘汰。存储不可用时仅用内存，过期需联网。来源与 ODbL 说明 https://www.openstreetmap.org/copyright 。
 
 导出文字使用 Adobe 思源黑体简体中文可变字体（SIL OFL 1.1），从 jsDelivr 或 Adobe GitHub 加载，网络不可用且无缓存时将提示重试。字体来源 https://github.com/adobe-fonts/source-han-sans 。

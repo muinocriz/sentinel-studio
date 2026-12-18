@@ -8,7 +8,73 @@ const studioOSM = (() => {
       return {l:620000,t:4208500,w:30000,h:40000,epsg:32649};
     return null;
   }
-  function query(g){
+  const endpoints=[
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.vk.com/osm/tools/overpass/api/interpreter"
+  ];
+  const lifetime=7*86400000;
+  const pending=new Map();
+
+  // Persistent storage is optional. Never delay a query indefinitely on a blocked DB.
+  function storage(key,record){
+    return new Promise(resolve=>{
+      const timer=setTimeout(resolve,1500);
+      const finish=value=>{clearTimeout(timer);resolve(value)};
+      const open=indexedDB.open("sentinel-studio-osm-v1",1);
+      open.onupgradeneeded=()=>open.result.createObjectStore("layers").createIndex("time","time");
+      open.onerror=open.onblocked=()=>finish();
+      open.onsuccess=()=>{
+        const db=open.result;
+        try{
+          const tx=db.transaction("layers",record?"readwrite":"readonly");
+          const store=tx.objectStore("layers");
+          tx.onabort=()=>finish();
+          if(record){
+            store.put(record,key);
+            const keys=store.index("time").getAllKeys();
+            keys.onsuccess=()=>{
+              for(const old of keys.result.slice(0,-24))store.delete(old);
+            };
+            tx.oncomplete=()=>finish(true);
+          }else{
+            const item=store.get(key);
+            item.onsuccess=()=>finish(item.result);
+          }
+        }catch{finish()}finally{db.close()}
+      };
+    }).catch(()=>undefined);
+  }
+
+  async function request(q){
+    const failures=[];
+    for(const url of endpoints){
+      const ctrl=new AbortController();
+      const timer=setTimeout(()=>ctrl.abort(),11000);
+      try{
+        const res=await fetch(url,{
+          method:"POST",body:new URLSearchParams({data:q}),signal:ctrl.signal,
+          credentials:"omit",referrerPolicy:"no-referrer"
+        });
+        if(!res.ok){
+          const reason={400:"查询被拒绝",403:"访问受限",429:"限流",502:"网关异常",503:"服务不可用",504:"网关超时"};
+          throw Error("HTTP "+res.status+" "+(reason[res.status]||"请求失败"));
+        }
+        const data=await res.json();
+        if(data?.remark)throw Error(/timed out|timeout/i.test(data.remark)?"服务端查询超时":"返回不完整 · "+String(data.remark).slice(0,90));
+        if(!Array.isArray(data?.elements))throw Error("缺少 elements 数据");
+        return data;
+      }catch(e){
+        const reason=ctrl.signal.aborted?"请求超时（11 秒）":
+          e instanceof SyntaxError?"响应不是有效 JSON":
+          e instanceof TypeError?(navigator.onLine===false?"浏览器离线":"网络连接或跨域受限"):e.message;
+        failures.push(new URL(url).hostname+" "+reason);
+        if(navigator.onLine===false)break;
+      }finally{clearTimeout(timer)}
+    }
+    throw Error(failures.join("；"));
+  }
+  async function query(g,kind){
     const proj=proj4("EPSG:4326",zoneCRS(g.epsg));
     const corners=[[0,0],[1,0],[1,1],[0,1],[.5,0],[.5,1]].map(([x,y])=>proj.inverse([g.l+x*g.w,g.t-y*g.h]));
     const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
@@ -17,41 +83,55 @@ const studioOSM = (() => {
     const types="motorway|trunk|primary"+(span<=60000?"|secondary":"")+(span<=20000?"|tertiary|residential|unclassified|living_street":"");
     const landmarks=span>60000?"city|town":"city|town|suburb|village";
     const extra=span>60000?"":'nwr["tourism"~"^(attraction|museum|viewpoint)$"]["name"];nwr["railway"="station"]["name"];nwr["historic"="monument"]["name"];';
-    const q='[out:json][timeout:25][bbox:'+bbox+'];way["highway"~"^('+types+')(_link)?$"];out geom('+bbox+');(node["place"~"^('+landmarks+')$"]["name"];'+extra+');out center;';
+    const q='[out:json][timeout:9][bbox:'+bbox+'];'+(kind==="lines"?'way["highway"~"^('+types+')(_link)?$"];out geom('+bbox+');':'(node["place"~"^('+landmarks+')$"]["name"];'+extra+');out center;');
     function point(p){
       const [x,y]=proj.forward([p.lon,p.lat]);
       return [(x-g.l)/g.w,(g.t-y)/g.h];
     }
-    return fetch("https://overpass-api.de/api/interpreter",{
-      method:"POST",body:new URLSearchParams({data:q}),signal:AbortSignal.timeout(35000)
-    }).then(async res=>{
-      if(!res.ok)throw Error("HTTP "+res.status);
-      const data=await res.json();
-      if(data.remark||!Array.isArray(data.elements))throw Error("返回不完整");
-      const lines=[],labels=[];
-      for(const e of data.elements){
-        if(e.geometry){
-          let path=[];
-          for(const p of e.geometry){
-            if(!p){path=[];continue}
-            if(!path.length)lines.push(path);
-            path.push(point(p));
-          }
-        }else if(e.tags?.name && (e.center||e.lat!=null)){
-          labels.push([...point(e.center||e),String(e.tags["name:zh"]||e.tags.name).slice(0,32),e.tags.place?0:1]);
+    const data=await request(q);
+    const lines=[],labels=[];
+    for(const e of data.elements){
+      if(e.geometry){
+        let path=[];
+        for(const p of e.geometry){
+          if(!p){path=[];continue}
+          if(!path.length)lines.push(path);
+          path.push(point(p));
         }
+      }else if(e.tags?.name && (e.center||e.lat!=null)){
+        labels.push([...point(e.center||e),String(e.tags["name:zh"]||e.tags.name).slice(0,32),e.tags.place?0:1]);
       }
-      return {lines,labels:labels.sort((a,b)=>a[3]-b[3])};
-    }).catch(()=>{throw Error("OSM 获取失败，请检查网络或稍后重试，亦可关闭叠加")});
-  }
-  function load(g){
-    const key=JSON.stringify(g);
-    if(!cache.has(key)){
-      if(cache.size>=3)cache.delete(cache.keys().next().value);
-      const task=query(g).catch(e=>{if(cache.get(key)===task)cache.delete(key);throw e});
-      cache.set(key,task);
     }
-    return cache.get(key);
+    return kind==="lines"?lines:labels.sort((a,b)=>a[3]-b[3]);
+  }
+  function loadLayer(g,kind){
+    const key=JSON.stringify([g.epsg,g.l,g.t,g.w,g.h,kind]);
+    if(pending.has(key))return pending.get(key);
+    const task=(async()=>{
+      let record=cache.get(key) || await storage(key);
+      if(!Array.isArray(record?.items)||!(Date.now()-record.time<lifetime)){
+        const items=await query(g,kind);
+        record={items,time:Date.now()};
+        void storage(key,record);
+      }
+      cache.delete(key);
+      if(cache.size>=6)cache.delete(cache.keys().next().value);
+      cache.set(key,record);
+      return record.items;
+    })().finally(()=>pending.delete(key));
+    pending.set(key,task);
+    return task;
+  }
+  async function load(g,road,poi,preview=false){
+    const data={lines:[],labels:[],errors:[]};
+    const layers=[["lines","路网",road],["labels","地标",poi]].filter(row=>row[2]);
+    await Promise.all(layers.map(async ([kind,name])=>{
+      try{data[kind]=await loadLayer(g,kind)}
+      catch(e){data.errors.push(name+"获取失败 · "+e.message)}
+    }));
+    if(data.errors.length && (!preview||data.errors.length===layers.length))
+      throw Error(data.errors.join(" / "));
+    return data;
   }
   const fields=[
     ["字号",35,140,65],["地标密度",0,100,45],["文字不透明度",0,100,90],
@@ -140,11 +220,11 @@ const studioOSM = (() => {
         const stale=()=>!status.isConnected||token!==revision;
         if(stale())return;
         map.querySelectorAll(".osmCanvas").forEach(c=>c.remove());
-        status.textContent=g?"开启将向 Overpass 发送区域范围":"无地理坐标，无法叠加";
+        status.textContent=g?"开启将向 Overpass 节点发送区域范围，失败自动换源":"无地理坐标，无法叠加";
         if(!g||!(roads||places))return;
         status.textContent=places?"加载地图与思源黑体…":"加载当前地图数据…";
         try{
-          const [data,fontOK]=await Promise.all([load(g),places?prepareExportFont().then(()=>true,()=>false):false]);
+          const [data,fontOK]=await Promise.all([load(g,roads,places,true),places?prepareExportFont().then(()=>true,()=>false):false]);
           if(stale())return;
           const k=1200/Math.max(g.w,g.h);
           const layer=raster(data,g.w*k,g.h*k,[0,0,1,1],roads,places&&fontOK,style);
@@ -163,7 +243,8 @@ const studioOSM = (() => {
             const retry=document.createElement("button");
             retry.type="button";retry.textContent="重试";retry.onclick=redraw;status.append(retry);
           }
-          if((roads&&!data.lines.length)||(places&&!data.labels.length))status.append(" · 部分图层无数据");
+          if(data.errors.length)status.append(" · "+data.errors.join(" / "));
+          else if((roads&&!data.lines.length)||(places&&!data.labels.length))status.append(" · 部分图层无数据");
         }catch(e){if(!stale())status.textContent=e.message}
       });
     };
@@ -179,12 +260,12 @@ const studioOSM = (() => {
         if(!road&&!poi)return;
         if(!g)throw Error("无地理坐标");
         if(!layer){
-          const data=await load(g);
+          const data=await load(g,road,poi);
           layer=raster(data,w,h,crop,road,poi,values);
         }
         ctx.drawImage(layer,x,y,w,h);
       }
     };
   }
-  return {mount,change,applyPreset,snapshot,options:()=>'<div>OpenStreetMap · 现况 '+controls("out")+'<small> 开启会向 Overpass 发送区域范围</small></div>'};
+  return {mount,change,applyPreset,snapshot,options:()=>'<div>OpenStreetMap · 现况 '+controls("out")+'<small> 开启会向 Overpass 节点发送区域范围，失败自动换源</small></div>'};
 })();

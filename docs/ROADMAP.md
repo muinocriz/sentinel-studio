@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.51.0**，基准提交 [ec991eb](https://github.com/muinocriz/sentinel-studio/commit/ec991eb4931e1c0c3365011a56c9a2ad54bb5f64)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.52.0**，基准提交 [ec991eb](https://github.com/muinocriz/sentinel-studio/commit/ec991eb4931e1c0c3365011a56c9a2ad54bb5f64)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.52.0
+
+OSM 路网、地标独立读取，按需切换三个 Overpass 节点。预览及导出共用七天本地缓存。失败显示图层、节点和原因。待用户验收。
 
 ## 0.51.0
 
