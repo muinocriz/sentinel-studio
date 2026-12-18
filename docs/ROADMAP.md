@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.49.0**，基准提交 [ddc4ffc](https://github.com/muinocriz/sentinel-studio/commit/ddc4ffc7ab85798a39955196e76e0e5becf0e274)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.50.0**，基准提交 [8539444](https://github.com/muinocriz/sentinel-studio/commit/85394448670ebc86ed3b10201f0b8aee8f95338f)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.50.0
+
+双图卷帘 MP4 和 WebM 导出提升至 60 fps，目标码率 12 Mbps。3 秒匀速单程共 180 帧，预览保持 30 fps。四季及延时视频不变。待用户验收。
 
 ## 0.49.0
 

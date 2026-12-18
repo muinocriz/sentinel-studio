@@ -129,10 +129,9 @@ function videoDialog() {
   update();
 }
 
-async function videoWriter(canvas, format) {
+async function videoWriter(canvas, format, frameRate = 30, bitrate = 5000000) {
   const m = await encoderLib(),
-    codec = format ? "vp9" : "avc",
-    bitrate = 5000000;
+    codec = format ? "vp9" : "avc";
   if (
     !(await m.canEncodeVideo(codec, {
       width: canvas.width,
@@ -146,7 +145,7 @@ async function videoWriter(canvas, format) {
     target: new m.BufferTarget(),
   });
   const source = new m.CanvasSource(canvas, { codec, bitrate });
-  writer.addVideoTrack(source, { frameRate: 30 });
+  writer.addVideoTrack(source, { frameRate });
   return {writer, source};
 }
 
@@ -164,8 +163,8 @@ async function prepareWipe(indices) {
   const canvas = layers[0].canvas.cloneNode(false);
   const ctx = canvas.getContext("2d");
   const unit = Math.min(canvas.width,canvas.height)/1080;
-  function draw(frame) {
-    const t = frame / 89;
+  function draw(frame, totalFrames = 90) {
+    const t = frame / (totalFrames - 1);
     const length = vertical ? h : w;
     const pos = length * (direction%2 ? 1-t : t);
     ctx.drawImage(layers[1].canvas,0,0);
@@ -215,14 +214,17 @@ async function exportMotion(indices, stem, fmt) {
     status.textContent = "正在合成影像…";
     const clip = await prepareMotion(indices, () => ctl.signal.aborted);
     ctl.signal.throwIfAborted();
-    const session = await videoWriter(clip.canvas,fmt==="webm");
+    const wipe = indices.length === 2;
+    const fps = wipe ? 60 : 30;
+    const totalFrames = 3 * fps;
+    const session = await videoWriter(clip.canvas, fmt === "webm", fps, wipe ? 12000000 : 5000000);
     writer = session.writer;
     await writer.start();
-    for (let i=0;i<90;i++) {
+    for (let i=0;i<totalFrames;i++) {
       ctl.signal.throwIfAborted();
-      clip.draw(i);
-      status.textContent = "正在生成视频 " + (i+1) + " / 90";
-      await session.source.add(i/30,1/30);
+      clip.draw(i, totalFrames);
+      status.textContent = "正在生成视频 " + (i+1) + " / " + totalFrames;
+      await session.source.add(i/fps,1/fps);
     }
     await writer.finalize();
     ctl.signal.throwIfAborted();
