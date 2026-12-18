@@ -116,6 +116,7 @@ function videoDialog() {
     design.title ?? document.querySelector("h1").textContent;
   $("speed").value = Math.max(1, Math.round(1000 / delay));
   function update() {
+    updateVideoControls();
     const { rate, lead, tail } = opts();
     $("estimate").textContent =
       "时长约 " +
@@ -129,7 +130,7 @@ function videoDialog() {
   update();
 }
 
-async function videoWriter(canvas, format, frameRate = 30, bitrate = 5000000) {
+async function videoWriter(canvas, format, {fps: frameRate, bitrate} = videoProfile()) {
   const m = await encoderLib(),
     codec = format ? "vp9" : "avc";
   if (
@@ -139,7 +140,7 @@ async function videoWriter(canvas, format, frameRate = 30, bitrate = 5000000) {
       bitrate,
     }))
   )
-    throw Error("浏览器不支持该编码，请尝试小图或切换编码格式");
+    throw Error("浏览器不支持该编码，请降低视频分辨率或切换编码格式");
   const writer = new m.Output({
     format: format ? new m.WebMOutputFormat() : new m.Mp4OutputFormat(),
     target: new m.BufferTarget(),
@@ -214,10 +215,10 @@ async function exportMotion(indices, stem, fmt) {
     status.textContent = "正在合成影像…";
     const clip = await prepareMotion(indices, () => ctl.signal.aborted);
     ctl.signal.throwIfAborted();
-    const wipe = indices.length === 2;
-    const fps = wipe ? 60 : 30;
+    const profile = videoProfile();
+    const fps = profile.fps;
     const totalFrames = 3 * fps;
-    const session = await videoWriter(clip.canvas, fmt === "webm", fps, wipe ? 12000000 : 5000000);
+    const session = await videoWriter(clip.canvas, fmt === "webm", profile);
     writer = session.writer;
     await writer.start();
     for (let i=0;i<totalFrames;i++) {

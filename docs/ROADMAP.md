@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.56.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.57.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.57.0 社交视频导出
+
+MP4 和 WebM 按画幅短边提供 1080P、2K（默认 1440 px）、4K（2160 px），长边取近似偶数。有网格时默认按取景比例，也可选固定画幅。卷帘 60 fps，目标码率依次为 12、24、50 Mbps。四季 30 fps 为 8、16、35 Mbps，延时 30 fps 为 10、20、40 Mbps。编码器不支持时手动降低档位。静态图片和 JPEG 序列仍按图片设置导出。
 
 ## 0.56.0 超清作品按取景范围导出
 

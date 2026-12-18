@@ -157,7 +157,8 @@ function layout() {
   return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
 }
 function artwork(preview = false) {
-  const [width,height] = $("size").value.split("x").map(Number);
+  const video = videoProfile();
+  const [width,height] = video ? [video.width,video.height] : $("size").value.split("x").map(Number);
   const scale = preview ? Math.min(1,1920/Math.max(width,height)) : 1;
   const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale)),
 
@@ -347,6 +348,7 @@ async function output() {
   async function preview() {
     const box = $("preview"),
       n = ++version;
+    updateVideoControls();
     updateEnhancedSize();
     Object.assign(design, {
       size: $("size").selectedOptions[0].dataset.auto ? "auto" : $("size").value,
@@ -435,8 +437,38 @@ function updateEnhancedSize() {
   option.value = w+"x"+h;
   option.text = "超清 2 倍 · "+w+" × "+h;
 }
+function videoProfile() {
+  const timelapse = $("container");
+  if (timelapse ? timelapse.selectedIndex === 2 : !["mp4","webm"].includes($("format")?.value)) return null;
+  const tier = $("videoTier").selectedIndex;
+  const short = [1080,1440,2160][tier];
+  const wipe = !timelapse && mode === 1;
+  const rates = timelapse ? [10,20,40] : wipe ? [12,24,50] : [8,16,35];
+  let ratio = Number($("videoRatio").value);
+  if (!ratio) {
+    const [, , sw, sh] = framing.box();
+    ratio = current.grid.w * sw / (current.grid.h * sh);
+  }
+  const even = n => Math.round(n/2)*2;
+  return {
+    width: ratio >= 1 ? even(short*ratio) : short,
+    height: ratio >= 1 ? short : even(short/ratio),
+    fps: wipe ? 60 : 30, bitrate: rates[tier]*1000000,
+  };
+}
+function updateVideoControls() {
+  const profile = videoProfile();
+  $("size").parentElement.style.display = profile ? "none" : "";
+  $("videoOptions").hidden = !profile;
+  if (profile) $("videoSpecs").textContent =
+    profile.width+" × "+profile.height+" · "+profile.fps+" fps · "+profile.bitrate/1000000+" Mbps";
+}
 function exportLayers(){
-  return '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
+  const ratios = current?.grid?.w && current.grid.h ? '<option value="0">按取景比例</option>' : '';
+  return '<div id="videoOptions" hidden><div class="row"><label>视频画幅<select id="videoRatio">'+ratios+
+    '<option value="0.75">3:4</option><option value="0.5625">9:16</option><option value="1.7777777778">16:9</option><option value="2.35">2.35:1</option><option value="1.3333333333">4:3</option><option value="1">1:1</option></select></label>'+
+    '<label>视频分辨率<select id="videoTier"><option>1080P</option><option selected>2K · 1440P</option><option>4K · 2160P</option></select></label></div><small id="videoSpecs"></small></div>'+
+    '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
 }
 function sizes() {
   return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';
