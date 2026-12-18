@@ -662,6 +662,34 @@
     #hdMap:active #hdRect{cursor:grabbing}
     #hdGeo,#hdOptions details{margin:9px 0;font-size:13px}
     #hdOptions summary{cursor:pointer;color:var(--g)}
+  .headerTools{display:flex;align-items:center;gap:4px;margin-left:auto}
+.headerTools a,.headerTools button{display:grid;place-items:center;color:inherit;border:0;background:none;border-radius:9px;width:36px;height:36px;padding:0}
+.headerTools a:hover,.headerTools button:hover{background:var(--soft,#e7f3ec)}
+.headerTools svg{width:20px;height:20px}
+.version{font:12px ui-monospace,monospace;color:var(--g);background:var(--soft,#e7f3ec);padding:4px 7px;border-radius:6px;margin-right:4px}
+.sun,[data-theme=dark] .moon{opacity:0;transform:rotate(-65deg) scale(.4)}
+[data-theme=dark] .sun{opacity:1;transform:none}
+.sun,.moon{transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+.sun,.moon{transition:opacity .25s,transform .3s}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.3s}
+html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,select,dialog,footer){transition:color .3s,background-color .3s,border-color .3s}
+}
+@media(max-width:1250px){header .navhint{display:none}}
+@media(max-width:1000px){header .badge{display:none}}
+@media(max-width:600px){header{display:grid;grid-template-columns:auto 1fr auto auto}header .headerTools{grid-area:1/3/2/5}header .sp{display:none}header>button:first-of-type{grid-column:1/3}header>button.pri{grid-column:3/5}}
+    [data-theme=dark]{color-scheme:dark}
+    [data-theme=dark] body{--g:#80e3c2;--line:#334943;--soft:#203e35;background:#101a18;color:#e4f2ed}
+    [data-theme=dark] :is(header,aside,dialog,.bar,textarea,input,select,button:not(.flat,.pri),.divider b,.grid .tile button){background:#172623;border-color:var(--line)}
+    [data-theme=dark] :is(small,dialog p,dialog label,.hint,.info,.primarybox p,.tile button,.seg button){color:#afc7be}
+    [data-theme=dark] :is(.badge,.seg,.note,#hits label,#quality label:has(input:checked),.tile:hover){background:var(--soft)}
+    [data-theme=dark] :is(.seg .on,.boxicon,.headerTools button:hover){color:var(--g);background:var(--soft)}
+    [data-theme=dark] .seg .on{background:#30594c}
+    [data-theme=dark] .tile.sel{background:#143f33;border-color:#54c19f}
+    [data-theme=dark] .primarybox{background:linear-gradient(145deg,#163b31,#162722);border-color:#335448}
+    [data-theme=dark] .tile .gold{color:#ffd484}
+    [data-theme=dark] .headerTools button{color:inherit;background:transparent}
+    [data-theme=dark] .headerTools button:hover{background:var(--soft)}
   </style>
   <header>
     <svg class="logo" viewBox="0 0 36 36">
@@ -679,7 +707,36 @@
     <small class="navhint">Sentinel-2　/　2025.04</small
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
+    <div class="headerTools">
+      <span class="version" title="当前加载的工作台版本">v0.25.0</span>
+      <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
+      <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
+    </div>
   </header>
+  <script>
+(()=>{
+ const root=document.documentElement, button=document.getElementById('themeSwitch');
+ const key='sentinel-theme:'+location.pathname.replace(/index\.html$/,'');
+ const media=matchMedia('(prefers-color-scheme: dark)');
+ let choice;
+ try{choice=localStorage.getItem(key)}catch{}
+ function apply(theme){
+   root.dataset.theme=theme;
+   button.title=theme==='dark'?'切换到浅色模式':'切换到深色模式';
+   button.setAttribute('aria-label',button.title);
+ }
+ function sync(){apply(choice || (media.matches?'dark':'light'))}
+ sync();
+ media.addEventListener('change',sync);
+ button.onclick=()=>{
+   choice=root.dataset.theme==='dark'?'light':'dark';
+   try{localStorage.setItem(key,choice)}catch{}
+   if(matchMedia('(prefers-reduced-motion: reduce)').matches) sync();
+   else if(document.startViewTransition) document.startViewTransition(sync);
+   else {root.classList.add('fading');sync();setTimeout(()=>root.classList.remove('fading'),350)}
+ };
+})();
+  </script>
   <main>
     <aside>
       <div class="line">
