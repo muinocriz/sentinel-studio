@@ -141,13 +141,13 @@ function paint() {
   if (mode === 2)
     img =
       '<div class="quarters">' +
-      ["春", "夏", "秋", "冬"]
+      quarters()
         .map(
-          (s, i) =>
+          (frame, i) =>
             '<div class="season">' +
-            (quarters()[i] !== undefined ? src(quarters()[i]) : "暂无影像") +
+            (frame !== undefined ? src(frame) : "暂无影像") +
             "<b>" +
-            s +
+            seasons[i] + (frame === undefined ? "" : " · " + date(frame)) +
             "</b></div>",
         )
         .join("") +
@@ -216,6 +216,7 @@ function change(i) {
 }
 function pick(i) {
   stop();
+  if (mode === 2) design.seasonBase = seasonBase();
   now = i;
   if (mode === 2 && !off.has(i)) design[seasons[seasonIndex(i)]] = i;
   if (mode === 1 || off.has(i)) mode = 0;

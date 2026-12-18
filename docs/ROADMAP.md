@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.43.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.44.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.44.0
+
+四季拼图默认同年，支持逐季选择年份和日期。缺图时可点选其他可用年份，按云量升序取图。切换基准年会重置四季，恢复同年默认只清除逐季选择。
 
 ## 0.43.0
 

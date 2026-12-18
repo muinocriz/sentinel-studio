@@ -34,19 +34,61 @@ function pair() {
 function seasonIndex(i) {
   return Math.floor((Number(date(i).slice(5, 7)) % 12) / 3 + 3) % 4;
 }
-function seasonOptions(i) {
+function frameYear(i) {
+  return date(i).slice(0, 4);
+}
+function seasonBase() {
+  return /^\d{4}$/.test(design.seasonBase) ? String(design.seasonBase) : frameYear(now);
+}
+function seasonOptions(i, year) {
   return active()
-    .filter(
-      (j) =>
-        date(j).slice(0, 4) === date(now).slice(0, 4) && seasonIndex(j) === i,
-    )
+    .filter(j => seasonIndex(j) === i && (!year || frameYear(j) === year))
     .sort((x, y) => (frames[x].cloud ?? 101) - (frames[y].cloud ?? 101));
 }
 function quarters() {
+  const base = seasonBase();
   return seasons.map((name, i) => {
+    const chosen = design[name];
     const pool = seasonOptions(i);
-    return pool.includes(design[name]) ? design[name] : pool[0];
+    if (pool.includes(chosen) && (design.seasonBase || frameYear(chosen) === base))
+      return chosen;
+    return pool.find(j => frameYear(j) === base);
   });
+}
+function resetSeasons(year = seasonBase()) {
+  design.seasonBase = year;
+  for (const name of seasons) delete design[name];
+  draw();
+}
+function chooseSeasonYear(i, year) {
+  design.seasonBase = seasonBase();
+  design[seasons[i]] = seasonOptions(i, year)[0];
+  draw();
+}
+function yearOptions(years, current) {
+  return [...new Set(years)].filter(y => /^\d{4}$/.test(y)).sort().reverse()
+    .map(y => '<option' + (y === current ? ' selected' : '') + '>' + y + '</option>').join('');
+}
+function seasonPanel() {
+  const base = seasonBase(), chosen = quarters();
+  if (!design.seasonBase) {
+    for (const name of seasons)
+      if (!chosen.includes(design[name])) delete design[name];
+  }
+  design.seasonBase = base;
+  const count = chosen.filter(j => j !== undefined).length;
+  return `<label class="line">基准年<select onchange="resetSeasons(this.value)">${yearOptions([base, ...active().map(frameYear)], base)}</select>${count}/4 已选</label>` +
+    seasons.map((name, i) => {
+      const j = chosen[i], year = j === undefined ? base : frameYear(j);
+      const years = [...new Set(seasonOptions(i).map(frameYear))].sort().reverse();
+      const picker = `<select aria-label="${name}季年份" onchange="chooseSeasonYear(${i},this.value)">${yearOptions([base,...years],year)}</select>`;
+      const dates = j === undefined ? '缺图' + years.map(y =>
+        `<button type="button" onclick="chooseSeasonYear(${i},'${y}')">用 ${y} 年</button>`).join('')
+        : `<select aria-label="${name}季日期" onchange="design['${name}']=Number(this.value);draw()">` +
+          seasonOptions(i, year).map(k => `<option value="${k}"${k === j ? ' selected' : ''}>${date(k)}</option>`).join('') + '</select>';
+      return `<div class="line seasonRow">${name}${picker}${dates}</div>`;
+    }).join('') +
+    '<button type="button" onclick="resetSeasons()">恢复同年默认</button>';
 }
 function selectFrame(key, label, list, value) {
   return (
@@ -88,12 +130,7 @@ function selectionPanel() {
               " 天",
           );
   }
-  return (
-    stat("同年四季", date(now).slice(0, 4)) +
-    quarters()
-      .map((f, i) => selectFrame(seasons[i], seasons[i], seasonOptions(i), f))
-      .join("")
-  );
+  return seasonPanel();
 }
 function imageAt(i) {
   const img = new Image();
