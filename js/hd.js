@@ -30,7 +30,7 @@ function hd(){
   }
   function resetSession(){
     release();
-    $('ok').textContent='加载并预检模型';
+    $('ok').textContent='开始高清推理';
     $('hdCache').removeAttribute('title');
     $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
   }
@@ -39,7 +39,7 @@ function hd(){
     '<div id="hdAxes"><div tabindex="0" id="hdMap" aria-label="移动高清区域，用方向键微调，按住 Shift 加速"><img id="hdImage" draggable="false" alt="当前帧"><div id="hdRect"></div></div><small>点击定位或拖动选框，方向键微调</small></div>'+
     '<div id="hdGeo" aria-live="polite"></div><details><summary>高级设置 · 本地 ONNX</summary>'+
     '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×512×512）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
-    '<p id="hdPlan"></p><b id="hdCache">默认 SEN2SRLite ×4 · 首次约 3.71 MiB</b><br><small>按需从 jsDelivr 加载运行库。尚未验证模型等价性。</small>',
+    '<p id="hdPlan"></p><b id="hdCache">默认 SEN2SRLite ×4 · 首次约 3.71 MiB</b><br><small>点击开始后自动预检、补取四波段并推理。关闭可取消。运行库由 jsDelivr 提供。尚未验证模型等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
@@ -69,8 +69,7 @@ function hd(){
         });
       }
       try{
-        const initial=!hash;
-        if(initial){
+        if(!hash){
           status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
           ({hash}=await run({init:true,file}));
@@ -82,12 +81,6 @@ function hd(){
         const prior=await AI.find(f,roi,hash);
         signal.throwIfAborted();
         if(prior) return await AI.selectResult(f,prior,out,status);
-        if(initial){
-          if(!confirm('模型已就绪。补取当前选区的四波段并推理？')){
-            status.textContent='已暂停，可调整选区后直接推理';
-            return;
-          }
-        }
         const w=roi.w/10,h=roi.h/10,stride=w+32;
         status.textContent='读取原生四波段…';
         const bands=await readBands(f,{...roi,l:roi.l-160,t:roi.t+160,w:roi.w+320,h:roi.h+320},stride,h+32,['red','green','blue','nir'],signal);
@@ -124,7 +117,7 @@ function hd(){
         status.textContent='正在保存 AI 版本…';
         await AI.save(f,g,roi,hash,canvas,native,out,status);
       }finally{controls.disabled=false;}
-    },'加载并预检模型');
+    },'开始高清推理');
   const map=$('hdMap'),rect=$('hdRect');
   $('hdImage').src=photos[now];
   function move(left,top){
