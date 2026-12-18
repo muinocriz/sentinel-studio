@@ -1,6 +1,5 @@
 // Derived imagery is independent of project snapshots, source blobs and review flags.
 const AI = (() => {
-  const notice='Sentinel-2 原生 10 m，AI 推断至 2.5 m';
   const urls=new Map();
   let state=new Map(), ready=Promise.resolve();
   const url=blob=>{
@@ -79,7 +78,6 @@ const AI = (() => {
       const [l,t,r,b]=v.box;
       ctx.drawImage(img,x+l*w,y+t*h,r*w,b*h);
     }
-    return versions.length?(versions.some(v=>v.full)?'整帧':'局部')+' · '+notice:'';
   }
   let dialogSize=null;
   function sizeDialog(){
@@ -165,7 +163,16 @@ const AI = (() => {
     });
     controller.render();
   }
-  function show(v,out){
+  // Compute on download so existing IndexedDB versions also get short names.
+  function pngName(frame){
+    const region=places[areaPreset(current)]?.[0] || '自定义';
+    const stamp=frame.id.match(/_(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:_|$)/);
+    if(!stamp) return region+'_'+frame.date.replaceAll('-','')+'.png';
+    const [,year,month,day,hour,minute,second]=stamp.map(Number);
+    const local=new Date(Date.UTC(year,month-1,day,hour+8,minute,second));
+    return region+'_'+local.toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','_')+'.png';
+  }
+  function show(v,out,frame){
     const wrap=document.createElement('div'),slide=document.createElement('input');
     const ai=new Image(),native=new Image();
     ai.src=url(v.blob); native.src=url(v.native);
@@ -179,14 +186,9 @@ const AI = (() => {
     wrap.append(ai,native);
     const save=document.createElement('button');
     save.textContent='保存 PNG';
-    save.onclick=async()=>{
-      save.disabled=true;
-      try{
-        await ai.decode();
-        download(await markedHD(ai,notice),v.name+'.png');
-      }catch(e){say('保存失败：'+e.message);}
-      finally{save.disabled=false;}
-    };
+    const name=pngName(frame);
+    save.title=name;
+    save.onclick=()=>download(v.blob,name);
     const info=document.createElement('p');
     info.textContent='左原片 · 右 '+kind(v)+' · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px · 模型 '+v.hash.slice(0,12);
     out.replaceChildren(wrap,slide,info,save);
@@ -210,7 +212,7 @@ const AI = (() => {
       clearCompare();
       const item=group.items.find(v=>v.id===select.value);
       remove.hidden=!item;
-      if(item) show(item,out);
+      if(item) show(item,out,frames[i]);
       else out.textContent=select.value==='locals'?'将按各自位置叠加全部局部增强结果。':'保留原始影像，关闭 AI 叠加。';
     }
     function options(){
@@ -260,7 +262,7 @@ const AI = (() => {
     group.selected=v.id;
     if(!v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
     const saved=persist(group);
-    if(out.isConnected && $('dlg').open) show(v,out);
+    if(out.isConnected && $('dlg').open) show(v,out,f);
     if(frames[now]===f){mode=0;resetView();}
     draw();
     status.textContent=(reused?'已复用相同结果':'增强完成')+((await saved)?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
@@ -269,7 +271,7 @@ const AI = (() => {
     const original=await canvasBlob(native);
     const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
     const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,native:original,
-      full:roi.w===g.w && roi.h===g.h,name:f.id+'-AI-'+roi.l+'-'+roi.t+'-'+roi.w/2.5+'x'+roi.h/2.5+'-'+hash.slice(0,12)};
+      full:roi.w===g.w && roi.h===g.h};
     await selectResult(f,v,out,status);
   }
   return {restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};

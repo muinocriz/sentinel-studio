@@ -136,12 +136,7 @@ function artwork() {
           ih = img.height * ratio;
         const left=x+(cw-iw)/2, topEdge=y+(ch-ih)/2;
         ctx.drawImage(img,left,topEdge,iw,ih);
-        const aiLabel=await AI.overlay(ctx,i,left,topEdge,iw,ih);
-        if(aiLabel){
-          ctx.fillStyle='#081d1bd9';
-          ctx.fillRect(x+2,y+ch-43*unit-2,cw-4,43*unit);
-          label(aiLabel,x+12*unit,y+ch-14*unit,22,cw-24*unit);
-        }
+        await AI.overlay(ctx,i,left,topEdge,iw,ih);
         ctx.fillStyle = "#081d1bce";
         ctx.fillRect(
           x + 15 * unit,

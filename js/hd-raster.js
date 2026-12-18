@@ -1,5 +1,5 @@
 // Store PNG as a sequence of IDAT chunks from one zlib stream.
-// Only the current stripe needs a canvas, including for marked exports.
+// Only the current stripe needs a canvas, with no second rendering on download.
 const HD_LIMIT=8192;
 const hdCRC=Uint32Array.from({length:256},(_,i)=>{
   for(let j=0;j<8;j++) i=(i>>>1)^((i&1)?0xedb88320:0);
@@ -48,24 +48,6 @@ function hdSurface(w,h){
   const ctx=c.getContext('2d',{willReadFrequently:true});
   if(!ctx) throw Error('无法分配绘图缓冲，请缩小范围');
   return ctx;
-}
-async function markedHD(img,notice){
-  const w=img.naturalWidth,h=img.naturalHeight;
-  const writer=hdPNG(w,h),ctx=hdSurface(w,Math.min(h,384));
-  const bar=Math.min(h,Math.max(14,Math.min(64,Math.round(w/50))));
-  for(let y=0;y<h;y+=384){
-    const n=Math.min(h-y,384);
-    ctx.clearRect(0,0,w,n);
-    ctx.drawImage(img,0,y,w,n,0,0,w,n);
-    if(y+n>h-bar){
-      ctx.fillStyle='#101010d9';ctx.fillRect(0,h-bar-y,w,bar);
-      ctx.fillStyle='white';ctx.font=Math.floor(bar*.6)+'px sans-serif';
-      ctx.fillText(notice,2,h-bar*.28-y,Math.max(1,w-4));
-    }
-    writer.append(ctx,n);
-    await new Promise(r=>setTimeout(r,0));
-  }
-  return writer.finish();
 }
 function hdBudget(roi){
   const w=Math.ceil(roi.w/10),h=Math.ceil(roi.h/10);
