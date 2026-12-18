@@ -16,10 +16,10 @@ function hd(){
     $('hdAxes').hidden=roi===g;
     Object.assign($('hdRect').style,{left:x/W*100+'%',top:y/H*100+'%',width:w/W*100+'%',height:h/H*100+'%'});
     $('hdGeo').textContent='中心经度 '+lon.toFixed(5)+'° · 纬度 '+lat.toFixed(5)+'° · '+(roi.w*roi.h/1e6).toFixed(2)+' km²';
-    const oversized=width>1024||height>1024;
+    const oversized=width*4>HD_LIMIT||height*4>HD_LIMIT;
     $('hdPlan').textContent=width+' × '+height+' → '+width*4+' × '+height*4+
       ' px · 含缓冲原始约 '+((width+32)*(height+32)*8/1048576).toFixed(1)+
-      ' MiB，实际流量随分块变化。'+(oversized?'整帧超过实验上限，请选局部。':'');
+      ' MiB，实际流量随分块变化。'+(oversized?'整帧输出超过 8192 px 边长上限，请选局部。':'');
     $('ok').disabled=oversized||!width||!height||!navigator.gpu||!isSecureContext;
   }
   let worker=null,hash=null;
@@ -81,41 +81,9 @@ function hd(){
         const prior=await AI.find(f,roi,hash);
         signal.throwIfAborted();
         if(prior) return await AI.selectResult(f,prior,out,status);
-        const w=roi.w/10,h=roi.h/10,stride=w+32;
-        status.textContent='读取原生四波段…';
-        const bands=await readBands(f,{...roi,l:roi.l-160,t:roi.t+160,w:roi.w+320,h:roi.h+320},stride,h+32,['red','green','blue','nir'],signal);
-        const canvas=document.createElement('canvas');
-        canvas.width=w*4;canvas.height=h*4;
-        const ctx=canvas.getContext('2d'),native=document.createElement('canvas');
-        native.width=w;native.height=h;
-        const original=native.getContext('2d'),image=original.createImageData(w,h);
-        const pixel=(arr,i)=>[0,1,2].map(c=>arr[c][i]*850);
-        for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-          const i=(y+16)*stride+x+16;
-          if(Number.isFinite(bands[0][i])) image.data.set([...pixel(bands,i),255],4*(y*w+x));
-        }
-        original.putImageData(image,0,0);
-        let done=0,valid=0;
-        for(let y=0;y<h;y+=96) for(let x=0;x<w;x+=96){
-          status.textContent='推理 '+(++done)+' / '+Math.ceil(w/96)*Math.ceil(h/96);
-          const input=new Float32Array(4*128*128);
-          for(let j=0;j<128;j++) for(let i=0;i<128;i++){
-            const k=Math.min(h+31,y+j)*stride+Math.min(w+31,x+i);
-            for(let c=0;c<4;c++) input[c*16384+j*128+i]=bands[c][k]||0;
-          }
-          const {values}=await run(input);
-          const block=ctx.createImageData(Math.min(96,w-x)*4,Math.min(96,h-y)*4);
-          for(let j=0;j<block.height;j++) for(let i=0;i<block.width;i++){
-            if(!Number.isFinite(bands[0][(y+16+(j>>2))*stride+x+16+(i>>2)])) continue;
-            const k=(j+64)*512+i+64,p=4*(j*block.width+i);
-            for(let c=0;c<3;c++) block.data[p+c]=values[c*262144+k]*850;
-            block.data[p+3]=255; valid++;
-          }
-          ctx.putImageData(block,x*4,y*4);
-        }
-        if(!valid) throw Error('范围内没有有效像元');
+        const {blob,native}=await inferHD(f,roi,run,signal,status);
         status.textContent='正在保存 AI 版本…';
-        await AI.save(f,g,roi,hash,canvas,native,out,status);
+        await AI.save(f,g,roi,hash,blob,native,out,status);
       }finally{controls.disabled=false;}
     },'开始高清推理');
   const map=$('hdMap'),rect=$('hdRect');

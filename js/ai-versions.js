@@ -99,14 +99,7 @@ const AI = (() => {
       save.disabled=true;
       try{
         await ai.decode();
-        const canvas=document.createElement('canvas');
-        canvas.width=Math.max(ai.naturalWidth,340);
-        canvas.height=ai.naturalHeight+32;
-        const ctx=canvas.getContext('2d');
-        ctx.drawImage(ai,0,0);
-        ctx.fillStyle='#102420';ctx.fillRect(0,ai.naturalHeight,canvas.width,32);
-        ctx.fillStyle='white';ctx.font='16px sans-serif';ctx.fillText(notice,6,canvas.height-9,canvas.width-12);
-        download(await canvasBlob(canvas),v.name+'.png');
+        download(await markedHD(ai,notice),v.name+'.png');
       }catch(e){say('保存失败：'+e.message);}
       finally{save.disabled=false;}
     };
@@ -185,8 +178,8 @@ const AI = (() => {
     draw();
     status.textContent=(reused?'已复用相同结果':'增强完成')+((await saved)?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
   }
-  async function save(f,g,roi,hash,canvas,native,out,status){
-    const [blob,original]=await Promise.all([canvasBlob(canvas),canvasBlob(native)]);
+  async function save(f,g,roi,hash,blob,native,out,status){
+    const original=await canvasBlob(native);
     const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
     const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,native:original,
       full:roi.w===g.w && roi.h===g.h,name:f.id+'-AI-'+roi.l+'-'+roi.t+'-'+hash.slice(0,12)};

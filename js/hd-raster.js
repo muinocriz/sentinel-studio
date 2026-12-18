@@ -1,0 +1,127 @@
+// Store PNG as a sequence of IDAT chunks from one zlib stream.
+// Only the current stripe needs a canvas, including for marked exports.
+const HD_LIMIT=8192;
+const hdCRC=Uint32Array.from({length:256},(_,i)=>{
+  for(let j=0;j<8;j++) i=(i>>>1)^((i&1)?0xedb88320:0);
+  return i;
+});
+function hdPNG(width,height){
+  const parts=[new Uint8Array([137,80,78,71,13,10,26,10])];
+  function chunk(tag,bytes){
+    const header=new Uint8Array(8),tail=new Uint8Array(4);
+    new DataView(header.buffer).setUint32(0,bytes.length);
+    header.set(new TextEncoder().encode(tag),4);
+    let crc=-1;
+    for(const a of [header.subarray(4),bytes]){
+      for(let i=0;i<a.length;i++) crc=(crc>>>8)^hdCRC[(crc^a[i])&255];
+    }
+    new DataView(tail.buffer).setUint32(0,~crc);
+    parts.push(header,bytes,tail);
+  }
+  const ihdr=new Uint8Array(13),view=new DataView(ihdr.buffer);
+  view.setUint32(0,width);view.setUint32(4,height);ihdr.set([8,6],8);
+  chunk('IHDR',ihdr);
+  const stream=new fflate.Zlib({level:3},data=>chunk('IDAT',data));
+  let rows=0;
+  return {
+    append(ctx,n){
+      const stride=width*4;
+      for(let y=0;y<n;y+=32){
+        const count=Math.min(32,n-y);
+        const pixels=ctx.getImageData(0,y,width,count).data;
+        const scan=new Uint8Array((stride+1)*count);
+        for(let k=0;k<count;k++) scan.set(pixels.subarray(k*stride,(k+1)*stride),k*(stride+1)+1);
+        rows+=count;
+        stream.push(scan,rows===height);
+      }
+    },
+    finish(){
+      if(rows!==height) throw Error('PNG 行数不完整');
+      chunk('IEND',new Uint8Array());
+      return new Blob(parts,{type:'image/png'});
+    }
+  };
+}
+function hdSurface(w,h){
+  const c=document.createElement('canvas');
+  c.width=w;c.height=h;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  if(!ctx) throw Error('无法分配绘图缓冲，请缩小范围');
+  return ctx;
+}
+async function markedHD(img,notice){
+  const w=img.naturalWidth,h=img.naturalHeight;
+  const writer=hdPNG(w,h),ctx=hdSurface(w,Math.min(h,384));
+  const bar=Math.min(h,Math.max(14,Math.min(64,Math.round(w/50))));
+  for(let y=0;y<h;y+=384){
+    const n=Math.min(h-y,384);
+    ctx.clearRect(0,0,w,n);
+    ctx.drawImage(img,0,y,w,n,0,0,w,n);
+    if(y+n>h-bar){
+      ctx.fillStyle='#101010d9';ctx.fillRect(0,h-bar-y,w,bar);
+      ctx.fillStyle='white';ctx.font=Math.floor(bar*.6)+'px sans-serif';
+      ctx.fillText(notice,2,h-bar*.28-y,Math.max(1,w-4));
+    }
+    writer.append(ctx,n);
+    await new Promise(r=>setTimeout(r,0));
+  }
+  return writer.finish();
+}
+function hdBudget(roi){
+  const w=roi.w/10,h=roi.h/10;
+  const width=roi.outputW??w*4,height=roi.outputH??h*4;
+  const blocks=Math.ceil(w/96)*Math.ceil(h/96);
+  const raw=(w+32)*(h+32*Math.ceil(h/384))*8;
+  const buffers=(w+32)*(Math.min(h,384)+32)*16+w*h*4+width*Math.min(height,384)*4;
+  return {w,h,width,height,blocks,raw,buffers};
+}
+async function inferHD(f,roi,run,signal,status){
+  const {w,h,width,height,blocks}=hdBudget(roi);
+  const sources=await sourceItems(f,current.grid,signal);
+  const writer=hdPNG(width,height),original=hdSurface(w,h);
+  const tile=hdSurface(384,384),strip=hdSurface(width,Math.min(height,384));
+  const stride=w+32;
+  let done=0,valid=0;
+  for(let sy=0;sy<h;sy+=384){
+    const rows=Math.min(h-sy,384);
+    status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
+    const bands=await readBands(f,{...roi,l:roi.l-160,t:roi.t-sy*10+160,w:roi.w+320,h:rows*10+320},
+      stride,rows+32,['red','green','blue','nir'],signal,10,sources);
+    const image=original.createImageData(w,rows);
+    for(let y=0;y<rows;y++) for(let x=0;x<w;x++){
+      const i=(y+16)*stride+x+16,p=4*(y*w+x);
+      if(!Number.isFinite(bands[0][i])) continue;
+      for(let c=0;c<3;c++) image.data[p+c]=bands[c][i]*850;
+      image.data[p+3]=255;
+      valid++;
+    }
+    original.putImageData(image,0,sy);
+    for(let y=0;y<rows;y+=96){
+      const bh=Math.min(96,rows-y),n=Math.min(bh*4,height-(sy+y)*4);
+      strip.clearRect(0,0,width,n);
+      for(let x=0;x<w;x+=96){
+        signal.throwIfAborted();
+        status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
+        const input=new Float32Array(4*128*128);
+        for(let j=0;j<128;j++) for(let i=0;i<128;i++){
+          const k=Math.min(rows+31,y+j)*stride+Math.min(w+31,x+i);
+          for(let c=0;c<4;c++) input[c*16384+j*128+i]=bands[c][k]||0;
+        }
+        const {values}=await run(input);
+        const bw=Math.min(96,w-x);
+        const block=tile.createImageData(bw*4,bh*4);
+        for(let j=0;j<block.height;j++) for(let i=0;i<block.width;i++){
+          if(!Number.isFinite(bands[0][(y+16+(j>>2))*stride+x+16+(i>>2)])) continue;
+          const k=(j+64)*512+i+64,p=4*(j*block.width+i);
+          for(let c=0;c<3;c++) block.data[p+c]=values[c*262144+k]*850;
+          block.data[p+3]=255;
+        }
+        strip.putImageData(block,x*4,0);
+      }
+      writer.append(strip,n);
+    }
+  }
+  if(!valid) throw Error('范围内没有有效像元');
+  signal.throwIfAborted();
+  return {blob:writer.finish(),native:original.canvas};
+}
