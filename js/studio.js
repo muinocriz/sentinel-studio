@@ -169,6 +169,7 @@ function paint() {
   $('chip').textContent+=$('chip').dataset.ai;
   fit();
   framing.mount();
+  studioOSM.mount();
 }
 function fit() {
   let v = $("view"),

@@ -12,6 +12,7 @@
 | tools/export_sen2sr.py、models/ | 离线转换脚本和部署用 ONNX，浏览器无需 Python |
 | js/ai-versions.js、viewport.js | AI 本机版本、叠加、对照窗口、平移缩放及旋转 |
 | js/studio.js、review.js、projects.js | 工作台、复核、项目恢复及 ZIP 交换 |
+| js/framing.js、osm.js | 单幅归一化选区、现况路网与地标投影及合成 |
 | js/art.js、video.js | 图文、分屏、画布合成和视频编码 |
 
 ## 持久化边界
