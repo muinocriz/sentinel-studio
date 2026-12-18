@@ -10,8 +10,6 @@ let draft = {
     city: 0,
     method: 0,
     values: [112.53, 37.835, 30, 40],
-    from: "2025-04-01",
-    to: "2025-04-30",
     cloud: 100,
   },
   results = [],
@@ -95,9 +93,13 @@ function areaPreset(config) {
   return config.city;
 }
 function area() {
+  // Compute at dialog open, including for tabs left open past Beijing midnight.
+  const beijingNow = Date.now() + 8 * 3600000;
+  const queryDate = daysAgo => new Date(beijingNow - daysAgo * 86400000)
+    .toISOString().slice(0, 10);
   modal(
     "查询历史影像",
-    `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${draft.from}"></label><label>结束日期<input type="date" id="to" value="${draft.to}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
+    `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
     "查询目录",
     search,
   );
