@@ -10,6 +10,59 @@ const AI = (() => {
     if(urls.has(blob)) URL.revokeObjectURL(urls.get(blob));
     urls.delete(blob);
   }
+  // Keep full PNGs out of normal browsing. Export always reads v.blob.
+  const fallback=new WeakSet(), pending=new WeakSet(), ids=new WeakMap(), timers=new WeakMap();
+  let serial=0, backlog=Promise.resolve();
+  function token(v){
+    if(!ids.has(v)) ids.set(v,++serial);
+    return ids.get(v);
+  }
+  function display(v){
+    if(fallback.has(v)) return url(v.blob);
+    if(v.preview || Math.max(v.roi.w,v.roi.h)<=5120) return url(v.preview||v.blob);
+    // Old records: resize only when opened, one at a time. No database migration.
+    if(!pending.has(v)){
+      pending.add(v);
+      const session=state, selector='[data-ai-id="'+token(v)+'"]';
+      backlog=backlog.then(async()=>{
+        if(session!==state || !document.querySelector(selector)){pending.delete(v);return;}
+        let bitmap,canvas;
+        try{
+          const k=2048/Math.max(v.roi.w,v.roi.h);
+          const w=Math.max(1,Math.round(v.roi.w*k)),h=Math.max(1,Math.round(v.roi.h*k));
+          bitmap=await createImageBitmap(v.blob,{resizeWidth:w,resizeHeight:h,resizeQuality:'high'});
+          canvas=document.createElement('canvas');
+          canvas.width=w;canvas.height=h;
+          canvas.getContext('2d').drawImage(bitmap,0,0,w,h);
+          v.preview=await canvasBlob(canvas);
+        }catch{ fallback.add(v); }
+        finally{bitmap?.close();if(canvas) canvas.width=0;}
+        if(session!==state) return;
+        if(!v.preview) fallback.add(v);
+        const nodes=document.querySelectorAll(selector);
+        for(const el of nodes){
+          const src=url(v.preview||v.blob);
+          el.dataset.small=src;
+          if(el.tagName==='image') el.setAttribute('href',src);
+          else if(el.dataset.detail!=='1') el.src=src;
+        }
+      }).catch(()=>pending.delete(v));
+    }
+    return url(v.native);
+  }
+  function detail(root,scale){
+    if(!root) return;
+    clearTimeout(timers.get(root));
+    timers.set(root,setTimeout(()=>{
+      if(!root.isConnected) return;
+      for(const img of root.querySelectorAll('img[data-ai-id]')){
+        const high=scale>1 && Math.max(img.clientWidth,img.clientHeight)*scale*(devicePixelRatio||1)>2048;
+        img.dataset.detail=high?'1':'0';
+        const src=high?img.dataset.full:img.dataset.small;
+        if(img.src!==src) img.src=src;
+      }
+    },160));
+  }
   function restore(){
     for(const blob of urls.keys()) release(blob);
     const session=state=new Map();
@@ -62,7 +115,7 @@ const AI = (() => {
     const frame=frames[i];
     const pieces=active.map(v=>{
       const [left,top,width,height]=v.box;
-      return '<image href="'+url(v.blob)+'" x="'+left*frame.w+'" y="'+top*frame.h+'" width="'+width*frame.w+'" height="'+height*frame.h+'" preserveAspectRatio="none"/>';
+      return '<image data-ai-id="'+token(v)+'" href="'+url(v.thumb||v.preview||(Math.max(v.roi.w,v.roi.h)>5120?v.native:v.blob))+'" x="'+left*frame.w+'" y="'+top*frame.h+'" width="'+width*frame.w+'" height="'+height*frame.h+'" preserveAspectRatio="none"/>';
     });
     return '<svg class="aiThumb" viewBox="0 0 '+frame.w+' '+frame.h+'" preserveAspectRatio="xMidYMid meet" aria-label="增强缩略图">'+
       '<image href="'+photos[i]+'" width="100%" height="100%"/>'+pieces.join('')+'</svg>';
@@ -71,7 +124,8 @@ const AI = (() => {
     const original='<img alt="'+date(i)+'" src="'+displaySource(i)+'">';
     const patches=layers(i).map(v=>{
       const [x,y,w,h]=v.box.map(n=>n*100+'%');
-      return '<img alt="'+kind(v)+'" src="'+url(v.blob)+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
+      const small=display(v);
+      return '<img decoding="async" data-ai-id="'+token(v)+'" data-small="'+small+'" data-full="'+url(v.blob)+'" alt="'+kind(v)+'" src="'+small+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
     }).join('');
     return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
   }
@@ -175,7 +229,7 @@ const AI = (() => {
     }
     const chip=stage.querySelector('output');
     const controller=imageViewport(stage.firstChild,()=>wrap,stage.querySelector('.north'),
-      (percent,angle)=>chip.textContent=percent+'% · '+angle+'°');
+      (percent,angle)=>{chip.textContent=percent+'% · '+angle+'°';detail(wrap,percent/100);});
     compareView={destroy(){resize.disconnect();controller.destroy();}};
     stage.querySelectorAll('.tools button').forEach((button,index)=>{
       button.onclick=()=>index===2?controller.reset():controller.scale(index===0?1.25:0.8);
@@ -194,7 +248,10 @@ const AI = (() => {
   function show(v,out,frame){
     const wrap=document.createElement('div'),slide=document.createElement('input');
     const ai=new Image(),native=new Image();
-    ai.src=url(v.blob); native.src=url(v.native);
+    ai.decoding='async';
+    ai.dataset.aiId=token(v);
+    ai.dataset.full=url(v.blob);
+    ai.src=ai.dataset.small=display(v); native.src=url(v.native);
     ai.alt=kind(v);native.alt='原生 10 m';
     ai.style.width='100%';
     wrap.style.cssText='position:relative;line-height:0;margin-top:10px';
@@ -258,7 +315,7 @@ const AI = (() => {
       remove.disabled=false;
       if(ok){
         Object.assign(group,{items,selected});
-        release(item.blob);release(item.native);
+        release(item.blob);release(item.native);release(item.preview);release(item.thumb);
         if(state.get(frames[i])===group) draw();
       }
       if(!select.isConnected || !$('dlg').open) return;
@@ -288,17 +345,17 @@ const AI = (() => {
     const saved=persist(group);
     if(out?.isConnected && $('dlg').open) show(v,out,f);
     if(out && frames[now]===f){mode=0;resetView();}
-    draw();
+    if(out) draw();
     const persisted=await saved;
     if(!out) return persisted;
     status.textContent=(reused?'已复用相同结果':'增强完成')+(persisted?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
   }
-  async function save(f,g,roi,hash,blob,native,out,status){
+  async function save(f,g,roi,hash,blob,native,out,status,previews={}){
     const original=await canvasBlob(native);
     const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
-    const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,native:original,
+    const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,...previews,native:original,
       full:roi.w===g.w && roi.h===g.h};
     return selectResult(f,v,out,status);
   }
-  return {waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
+  return {detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
 })();

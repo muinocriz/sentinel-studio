@@ -65,11 +65,11 @@ function hd(){
           $('hdCache').title='SHA-256 '+hash+(quota?.quota?' · 站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB':'');
         }
         async function generate(frame,progress,output){
-          const {blob,native}=await inferHD(frame,roi,run,signal,progress);
+          const {blob,native,previews}=await inferHD(frame,roi,run,signal,progress);
           try{
             signal.throwIfAborted();
             progress.textContent='正在保存 AI 版本…';
-            return await AI.save(frame,g,roi,hash,blob,native,output,status);
+            return await AI.save(frame,g,roi,hash,blob,native,output,status,previews);
           }finally{
             native.width=0;
           }
@@ -110,7 +110,7 @@ function hd(){
         signal.throwIfAborted();
         if(prior) return await AI.selectResult(f,prior,out,status);
         await generate(f,status,out);
-      }finally{controls.disabled=false;}
+      }finally{controls.disabled=false;if(batch && frames.includes(f)) draw();}
     },'开始高清推理');
   const area=bindHDRegion(g,photos[frames.indexOf(f)],region);
   $('dlg').addEventListener('close',release,{once:true});

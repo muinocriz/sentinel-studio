@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.54.0**，基准提交 [114369f](https://github.com/muinocriz/sentinel-studio/commit/114369f3a12f34b32540cd9e13a154389477574f)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.55.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.55.0 大幅高清影像分级预览
+
+高清推理按条带生成最长边 320 px 缩略图和 2048 px 浏览图。放大后按显示尺寸切换原始 AI 图，双图和四季批处理结束后统一刷新。旧版本按需串行生成浏览图。PNG 下载及成品导出仍使用原始 AI 成果。
 
 ## 0.54.0 高清资源预检与逐张释放工作画布
 

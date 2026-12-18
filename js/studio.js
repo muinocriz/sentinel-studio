@@ -118,6 +118,7 @@ function draw() {
 }
 const mainView=imageViewport($("view"),()=>$("map"),$("compass"),(percent,angle)=>{
   zoom=percent/100;
+  AI.detail($("map"),zoom);
   $("chip").textContent=percent+"% · "+angle+"°"+($("chip").dataset.ai || "");
 },()=>mode===0);
 function resetView(){
@@ -181,6 +182,7 @@ function fit() {
   m.style.height = h + "px";
   m.style.width = h * ratio + "px";
   if(mode===0) return mainView.render();
+  AI.detail(m,zoom);
   m.style.transform = "scale(" + zoom + ")";
 }
 window.onresize = fit;
