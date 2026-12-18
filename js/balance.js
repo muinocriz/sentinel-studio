@@ -18,9 +18,11 @@ function toggleBalance(){
 async function balanceInput(i, signal){
   const f=frames[i], {w,h}=f;
   const [mask]=await readBands(f,current.grid,w,h,['scl'],signal,20);
+  signal.throwIfAborted();
   const img=new Image();
   img.src=photos[i];
   await img.decode();
+  signal.throwIfAborted();
   const canvas=document.createElement('canvas');
   canvas.width=w; canvas.height=h;
   const ctx=canvas.getContext('2d');
@@ -71,29 +73,55 @@ function openBalance(){
     '<label>基准帧<select id="balanceRef">'+options+'</select></label>'+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
-    '<p>补取 '+selected.length+' 帧 SCL，单通道最多修正 18 级。仅本次会话生效，四季拼图与 NDVI 保留原始数据。</p>'+
+    '<p>优先复用缓存，按需补取 '+selected.length+' 帧的 SCL，单通道最多修正 18 级。仅本次会话生效，四季拼图与 NDVI 保留原始数据。</p>'+
     (balanced.size?'<button onclick="toggleBalance()">'+(showBalanced?'查看原片':'恢复匀色')+'</button> <button onclick="resetBalance();closeDlg();draw()">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
       const histogram=$('balanceMethod').selectedIndex===1;
       const next=new Map(), skipped=[];
       try{
+        const reference=frames[ref];
+        const targets=selected.filter(i=>i!==ref);
+        const serial=reference.w*reference.h>2400000 || navigator.deviceMemory<=4;
+        const limit=Math.min(targets.length,serial?1:2);
+        status.textContent='读取基准帧 '+reference.date;
         const base=await balanceInput(ref,signal);
-        for(const i of selected){
-          if(i===ref) continue;
-          status.textContent='匹配 '+date(i);
-          try{
-            if(frames[i].w!==frames[ref].w || frames[i].h!==frames[ref].h) throw Error('尺寸不同');
-            const target=await balanceInput(i,signal);
-            matchLight(base,target,histogram,strength);
-            next.set(frames[i],URL.createObjectURL(await canvasBlob(target.ctx.canvas)));
-          }catch(e){signal.throwIfAborted(); skipped.push(date(i)+' '+e.message);}
+        // Matching only needs the reference mask and pixel buffer.
+        base.ctx.canvas.width=0;
+        let cursor=0,finished=0;
+        const progress=()=>{
+          status.textContent='匀色 '+finished+' / '+targets.length+' · 最多同时处理 '+limit+' 帧';
+        };
+        async function consume(){
+          while(cursor<targets.length && !signal.aborted){
+            const n=cursor++, i=targets[n], frame=frames[i];
+            let target;
+            try{
+              if(frame.w!==reference.w || frame.h!==reference.h) throw Error('尺寸不同');
+              target=await balanceInput(i,signal);
+              signal.throwIfAborted();
+              matchLight(base,target,histogram,strength);
+              const blob=await canvasBlob(target.ctx.canvas);
+              signal.throwIfAborted();
+              next.set(frame,URL.createObjectURL(blob));
+            }catch(e){
+              if(signal.aborted) return;
+              skipped[n]=frame.date+' '+e.message;
+            }finally{
+              if(target) target.ctx.canvas.width=0;
+              finished++;
+              if(!signal.aborted) progress();
+            }
+          }
         }
+        progress();
+        await Promise.all(Array.from({length:limit},consume));
         signal.throwIfAborted();
-        if(!next.size) throw Error(skipped.join('，')||'无可用目标帧');
+        const failures=skipped.filter(Boolean);
+        if(!next.size) throw Error(failures.join('，')||'无可用目标帧');
         resetBalance(); balanced=next;
         toggleBalance();
-        say('已匹配 '+next.size+' 帧'+(skipped.length?'，跳过 '+skipped.join('，'):''));
+        say('已匹配 '+next.size+' 帧'+(failures.length?'，跳过 '+failures.join('，'):''));
       }finally{
         if(next!==balanced) next.forEach(url=>URL.revokeObjectURL(url));
       }
