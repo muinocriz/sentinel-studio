@@ -31,9 +31,7 @@ function showFrames(list, config) {
   zoom = 1;
   $("scrub").max = list.length - 1;
   const title = config.title || places[config.city][0] + "附近 · 自定义";
-  document.querySelector(".projectname").textContent = document.querySelector(
-    "h1",
-  ).textContent = title;
+  document.querySelector("h1").textContent = title;
   document.querySelector("h1 + small").textContent = config.grid
     ? config.grid.w / 1000 + " × " + config.grid.h / 1000 + " km"
     : list[0].url
