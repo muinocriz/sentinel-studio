@@ -63,7 +63,7 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
       const a=it.assets[key], meta=a?.['raster:bands']?.[0];
       if (!a || (key!=='scl' && !(meta?.scale>0 && Number.isFinite(meta.offset??0))))
         throw Error('波段或反射率定标信息缺失 '+key);
-      const sample=await windowData(a,bounds,spacing,signal);
+      const sample=await windowData(a,bounds,spacing,signal,key==='scl'?sclAsset(it):null);
       return (x,y)=>{
         const dn=sample?.(x,y)?.[0];
         if (!Number.isFinite(dn) || dn===Number(meta?.nodata??0)) return NaN;

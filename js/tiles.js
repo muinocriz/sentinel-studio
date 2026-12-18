@@ -74,11 +74,96 @@ function runTileWorker(row, g, width, signal, mode) {
     }
   });
 }
+// The page and one-shot tile workers share decoded SCL windows in IndexedDB.
+// Keep metadata separate so eviction never clones the other raster buffers.
+let sclDatabase;
+function openSclDatabase(){
+  if(!sclDatabase){
+    const root=new URL('../',tileThread?self.location.href:workerURL);
+    sclDatabase=new Promise((resolve,reject)=>{
+      const req=indexedDB.open('sentinel-scl-v1:'+root.pathname,1);
+      req.onupgradeneeded=()=>{
+        req.result.createObjectStore('windows');
+        req.result.createObjectStore('meta',{keyPath:'key'}).createIndex('asset','asset');
+      };
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+    });
+  }
+  return sclDatabase;
+}
+const sclBudget=128*1024*1024;
+const sclLifetime=7*86400000;
+function sclAsset(it){
+  const a=it.assets.scl;
+  return JSON.stringify([it.id,it.properties['s2:product_uri'],it.properties.updated,
+    it.properties['proj:epsg'],a.href,a['file:size'],a['file:checksum']]);
+}
+async function cachedScl(asset,bounds,spacing){
+  const db=await openSclDatabase();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(['windows','meta']);
+    tx.onabort=()=>reject(tx.error);
+    const q=tx.objectStore('meta').index('asset').getAll(asset);
+    q.onsuccess=()=>{
+      const match=q.result.find(m=>Date.now()-m.time<sclLifetime &&
+        m.min<=spacing*1.02 && spacing*1.02<m.max &&
+        m.bounds.every((v,i)=>i<2?v<=bounds[i]:v>=bounds[i]));
+      if(!match) return resolve(null);
+      const data=tx.objectStore('windows').get(match.key);
+      data.onsuccess=()=>{
+        const a=data.result;
+        resolve(a?.data?.byteLength===match.bytes ? a : null);
+      };
+    };
+  });
+}
+async function storeScl(asset,bounds,min,max,raster,signal){
+  const bytes=raster.data.byteLength;
+  if(!bytes || bytes>sclBudget/4) return;
+  const db=await openSclDatabase();
+  signal.throwIfAborted();
+  const key=JSON.stringify([asset,bounds,min]);
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction(['windows','meta'],'readwrite');
+    tx.oncomplete=resolve;
+    tx.onabort=()=>reject(tx.error);
+    const meta=tx.objectStore('meta'),windows=tx.objectStore('windows');
+    const all=meta.getAll();
+    all.onsuccess=()=>{
+      if(signal.aborted) return tx.abort();
+      let total=bytes,count=1;
+      const time=Date.now();
+      for(const m of all.result.sort((a,b)=>b.time-a.time)){
+        if(m.key===key) continue;
+        if(time-m.time>=sclLifetime || total+m.bytes>sclBudget || count>=512){
+          windows.delete(m.key);meta.delete(m.key);
+        }else{total+=m.bytes;count++;}
+      }
+      windows.put(raster,key);
+      meta.put({key,asset,bounds,min,max,bytes,time});
+    };
+  });
+}
+function rasterReader({x0,y0,dx,dy,l,r,t,b,samples,data}){
+  return (x,y)=>{
+    const col=Math.floor((x-x0)/dx),row=Math.floor((y-y0)/dy);
+    if(col<l||col>=r||row<t||row>=b) return null;
+    const i=((row-t)*(r-l)+col-l)*samples;
+    return data.subarray(i,i+samples);
+  };
+}
+
 // Limit Range concurrency per COG, synthesize only the hidden range metadata from STAC file:size.
-async function windowData(asset, bounds, spacing, signal) {
+async function windowData(asset, bounds, spacing, signal, cacheKey=null) {
   const url = new URL(asset.href);
   if (url.protocol !== "https:" || !url.hostname.endsWith(".amazonaws.com"))
     throw Error("不支持的影像地址");
+  if(cacheKey){
+    const hit=await cachedScl(cacheKey,bounds,spacing).catch(()=>null);
+    signal.throwIfAborted();
+    if(hit) return rasterReader(hit);
+  }
   async function request({ headers }) {
     const { buf, contentRange, contentType } = await fetchBlock(url, headers.Range, signal);
     const start = Number(headers.Range.match(/\d+/)[0]);
@@ -99,10 +184,12 @@ async function windowData(asset, bounds, spacing, signal) {
   );
   const base = await tif.getImage(),
     [x0, , , y0] = base.getBoundingBox();
-  let im = base;
+  let im = base, min=0, max=Infinity;
   for (let i = 1, n = await tif.getImageCount(); i < n; i++) {
     const next = await tif.getImage(i);
-    if (next.getResolution(base)[0] > spacing * 1.02) break;
+    const resolution=next.getResolution(base)[0];
+    if (resolution > spacing * 1.02) {max=resolution;break;}
+    min=resolution;
     im = next;
   }
   const [dx, dy] = im.getResolution(base);
@@ -116,13 +203,12 @@ async function windowData(asset, bounds, spacing, signal) {
     interleave: true,
     signal,
   });
-  return (x, y) => {
-    const col = Math.floor((x - x0) / dx),
-      row = Math.floor((y - y0) / dy);
-    if (col < l || col >= r || row < t || row >= b) return null;
-    let i = ((row - t) * (r - l) + col - l) * im.getSamplesPerPixel();
-    return data.subarray(i, i + im.getSamplesPerPixel());
-  };
+  const raster={x0,y0,dx,dy,l,r,t,b,samples:im.getSamplesPerPixel(),data};
+  if(cacheKey){
+    await storeScl(cacheKey,bounds,min,max,raster,signal).catch(()=>{});
+    signal.throwIfAborted();
+  }
+  return rasterReader(raster);
 }
 async function mosaic(row, g, width, parent, mode = 'full') {
   const job = new AbortController();
@@ -179,7 +265,7 @@ async function renderFrame(row, g, width, signal, mode) {
     const [rgb, scl] = await Promise.all([
       windowData(it.assets.visual, bounds, step, signal),
       mode !== "catalog" && it.assets.scl
-        ? windowData(it.assets.scl, bounds, mode === "fast" ? Math.max(step, 100) : step, signal).catch(e => {
+        ? windowData(it.assets.scl, bounds, mode === "fast" ? Math.max(step, 100) : step, signal, sclAsset(it)).catch(e => {
             signal.throwIfAborted();
             return null;
           })
