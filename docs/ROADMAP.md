@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.53.0**，基准提交 [8bc1a6f](https://github.com/muinocriz/sentinel-studio/commit/8bc1a6ff42c4fa119b6307e1e0a2225489fb4ce0)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.54.0**，基准提交 [114369f](https://github.com/muinocriz/sentinel-studio/commit/114369f3a12f34b32540cd9e13a154389477574f)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.54.0 高清资源预检与逐张释放工作画布
+
+按设备报告内存和选区估算提示风险。新推理逐张预检并复用实际画布，完成、取消和失败时释放临时画布。
 
 ## 0.53.0 高清单边上限提高至 16384 px
 

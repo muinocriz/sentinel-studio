@@ -60,9 +60,19 @@ function hd(){
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
           ({hash}=await run({init:true,file}));
           signal.throwIfAborted();
-          $('ok').textContent='补取四波段并推理';
+
           $('hdCache').textContent='模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
           $('hdCache').title='SHA-256 '+hash+(quota?.quota?' · 站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB':'');
+        }
+        async function generate(frame,progress,output){
+          const {blob,native}=await inferHD(frame,roi,run,signal,progress);
+          try{
+            signal.throwIfAborted();
+            progress.textContent='正在保存 AI 版本…';
+            return await AI.save(frame,g,roi,hash,blob,native,output,status);
+          }finally{
+            native.width=0;
+          }
         }
         if(batch){
           let reused=0,created=0,temporary=0;
@@ -79,9 +89,7 @@ function hd(){
                 if(!await AI.selectResult(frame,prior,null,status)) temporary++;
                 reused++;
               }else{
-                const {blob,native}=await inferHD(frame,roi,run,signal,progress);
-                signal.throwIfAborted();
-                if(!await AI.save(frame,g,roi,hash,blob,native,null,status)) temporary++;
+                if(!await generate(frame,progress,null)) temporary++;
                 created++;
               }
             }catch(error){
@@ -101,9 +109,7 @@ function hd(){
         const prior=await AI.find(f,roi,hash);
         signal.throwIfAborted();
         if(prior) return await AI.selectResult(f,prior,out,status);
-        const {blob,native}=await inferHD(f,roi,run,signal,status);
-        status.textContent='正在保存 AI 版本…';
-        await AI.save(f,g,roi,hash,blob,native,out,status);
+        await generate(f,status,out);
       }finally{controls.disabled=false;}
     },'开始高清推理');
   const area=bindHDRegion(g,photos[frames.indexOf(f)],region);

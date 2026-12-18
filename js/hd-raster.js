@@ -77,12 +77,41 @@ function hdBudget(roi){
   return {w,h,width,height,blocks,raw,buffers};
 }
 async function inferHD(f,roi,run,signal,status){
-  const {w,h,width,height,blocks}=hdBudget(roi);
+  const {w,h,width,height}=hdBudget(roi);
   if(width>HD_LIMIT||height>HD_LIMIT||width<4||height<4)
     throw Error('输出尺寸超出支持范围');
+  // Probe the exact surfaces and reuse them for inference.
+  const surfaces=[];
+  function allocate(cols,rows){
+    const ctx=hdSurface(cols,rows);
+    surfaces.push(ctx.canvas);
+    ctx.fillRect(cols-1,rows-1,1,1);
+    if(ctx.isContextLost?.() || ctx.getImageData(cols-1,rows-1,1,1).data[3]!==255)
+      throw Error('画布读写失败');
+    ctx.clearRect(cols-1,rows-1,1,1);
+    return ctx;
+  }
+  try{
+    status.textContent='检查原图与条带画布…';
+    let original,tile,strip;
+    try{
+      original=allocate(w,h);
+      tile=allocate(384,384);
+      strip=allocate(width,Math.min(height,384));
+    }catch(error){
+      throw Error('无法创建或读写高清工作画布，请缩小范围。'+error.message,{cause:error});
+    }
+    const blob=await renderHDStripes(f,roi,run,signal,status,original,tile,strip);
+    surfaces.shift(); // Caller releases the native canvas after saving.
+    return {blob,native:original.canvas};
+  }finally{
+    for(const canvas of surfaces) canvas.width=0;
+  }
+}
+async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
+  const {w,h,width,height,blocks}=hdBudget(roi);
   const sources=await sourceItems(f,current.grid,signal);
-  const writer=hdPNG(width,height),original=hdSurface(w,h);
-  const tile=hdSurface(384,384),strip=hdSurface(width,Math.min(height,384));
+  const writer=hdPNG(width,height);
   const stride=w+32;
   let done=0,valid=0;
   for(let sy=0;sy<h;sy+=384){
@@ -126,5 +155,5 @@ async function inferHD(f,roi,run,signal,status){
   }
   if(!valid) throw Error('范围内没有有效像元');
   signal.throwIfAborted();
-  return {blob:writer.finish(),native:original.canvas};
+  return writer.finish();
 }

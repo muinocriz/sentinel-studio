@@ -88,8 +88,18 @@ function bindHDRegion(g,photo,crop=null){
       (width*height>=8294400?'大图耗时较长，完整解码另需约 '+mib(width*height*4)+' MiB。':'');
     warning(width>maxW||height>maxH?'选区超出上限，请缩小范围，输出每边最多 '+HD_LIMIT+' px。':'');
     const large=Math.max(width,height)>8192;
-    if(!invalid && large) $('hdWarning').textContent='输出单边超过 8192 px，处理可能较慢或因内存不足中断。可缩小选区或继续。';
-    $('ok').textContent=invalid?'请调整范围':large?'继续高清推理':'开始高清推理';
+    const memory=Number(navigator.deviceMemory);
+    const known=Number.isFinite(memory)&&memory>0;
+    // Advisory only. Device memory is rounded and does not report free RAM.
+    const pressure=known && buffers+width*height*4>=memory*1024**3/8;
+    const risk=large||pressure;
+    if(!invalid){
+      $('hdPlan').textContent+=(known?' 设备内存报告值约 '+memory+' GiB，非可用内存。':' 设备内存未知。')+
+        '推理前检查工作画布。'+(crop||mode===1||mode===2?'逐张处理，复用已覆盖的版本。':'');
+      if(risk) $('hdWarning').textContent=(large?'输出单边超过 8192 px。':'')+
+        (pressure?'预计内存占用较高。':'')+'处理可能较慢或因内存不足中断，可缩小选区或继续。';
+    }
+    $('ok').textContent=invalid?'请调整范围':risk?'继续高清推理':'开始高清推理';
   }
   function resize(a,b,anchorX=x+w/2,anchorY=y+h/2){
     a=Math.round(a);b=Math.round(b);
