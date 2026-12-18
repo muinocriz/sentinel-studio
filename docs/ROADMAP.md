@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.44.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.44.1**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.44.1
+
+导出作品的 PNG、JPG、MP4 和 WebM 统一按「项目区域-YYYYMMDD-HHmmss」命名，取点击下载时的设备本地时间。图文包及帧序列包分别追加 -post 和 -frames。
 
 ## 0.44.0
 

@@ -1,3 +1,14 @@
+// Capture the project and local time once, before rendering or encoding.
+function workExportStem() {
+  const localOnly = !current?.grid && frames[0]?.id?.startsWith("LOC_");
+  const region = localOnly ? "自定义" : (places[areaPreset(current ?? { city: 0 })]?.[0] || "自定义");
+  const time = new Date();
+  const two = n => String(n).padStart(2, "0");
+  const day = time.getFullYear() + two(time.getMonth() + 1) + two(time.getDate());
+  const clock = two(time.getHours()) + two(time.getMinutes()) + two(time.getSeconds());
+  return [region, day, clock].join("-");
+}
+
 let exportFontPromise;
 function prepareExportFont() {
   const status = $("fontState");
@@ -256,7 +267,8 @@ async function output() {
     "下载作品",
     async () => {
       try {
-        const c = await artwork().render(indices),
+        const stem = workExportStem(),
+          c = await artwork().render(indices),
           fmt = $("format").value;
         const png = await canvasBlob(
           c,
@@ -265,7 +277,7 @@ async function output() {
         if (fmt === "图文 ZIP") {
           const md = [
             "# " + $("headline").value,
-            "![对比图](image.png)",
+            `![对比图](${stem}.png)`,
             $("caption").value,
             indices
               .map((i) =>
@@ -277,15 +289,15 @@ async function output() {
             new Blob([
               fflate.zipSync(
                 {
-                  "image.png": new Uint8Array(await png.arrayBuffer()),
+                  [stem + ".png"]: new Uint8Array(await png.arrayBuffer()),
                   "caption.md": fflate.strToU8(md),
                 },
                 { level: 0 },
               ),
             ]),
-            "Sentinel-post.zip",
+            stem + "-post.zip",
           );
-        } else download(png, "Sentinel-" + date(now) + "." + fmt.toLowerCase());
+        } else download(png, stem + "." + fmt.toLowerCase());
       } catch (e) {
         $("result").textContent = e.message;
       }

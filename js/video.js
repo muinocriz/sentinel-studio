@@ -19,7 +19,8 @@ function videoDialog() {
       '<label>每秒图片数<input id="speed" type="number" min="1" max="15" value="4"></label></div><div class="row"><label>首帧延长（秒）<input id="lead" type="number" min="0" max="10" value="0"></label><label>末帧延长（秒）<input id="tail" type="number" min="0" max="10" value="1"></label></div><label>导出<select id="container"><option>MP4 · H.264</option><option>WebM · VP9</option><option>JPEG 序列 ZIP</option></select></label>' + exportLayers() + '<small id="fontState" role="status"></small><div class="note" id="estimate"></div><p id="encoding">按拍摄时间等时播放，观测间隔可能不同。关闭将取消。</p>',
     "生成并下载",
     async () => {
-      const msg = $("encoding"),
+      const stem = workExportStem(),
+        msg = $("encoding"),
         ctl = new AbortController();
       $("dlg").addEventListener("close", () => ctl.abort(), { once: true });
       const fields = [...$("dlg").querySelectorAll("select,input,#ok")];
@@ -97,14 +98,14 @@ function videoDialog() {
             new Blob([writer.target.buffer], {
               type: format ? "video/webm" : "video/mp4",
             }),
-            "Sentinel." + (format ? "webm" : "mp4"),
+            stem + "." + (format ? "webm" : "mp4"),
           );
         } else
           download(
             new Blob([fflate.zipSync(entries, { level: 0 })], {
               type: "application/zip",
             }),
-            "Sentinel-frames.zip",
+            stem + "-frames.zip",
           );
         msg.textContent = "生成完成，已请求浏览器下载。";
       } catch (e) {
