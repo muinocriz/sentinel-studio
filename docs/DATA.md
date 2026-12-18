@@ -14,4 +14,12 @@ COG 解码使用 geotiff.js 2.1.3，许可证见 vendor。SCL 质量为输出预
 ## 站内下载和派生图
 
 CDSE 站内流程依赖运营方为当前站点批准授权码公开客户端，允许 S256、精确的站点子路径 cdse-callback.html、页面来源及 OData 下载权限。令牌交换、目录和下载链路均需允许浏览器跨域请求。只输入公开 Client ID，不填写密钥。断开会清除本页令牌，不退出官网会话。可继续使用官网手动下载。目录按 AWS 产品全名关联，原产品 ZIP 独立保存。
-NDVI 与匀色依赖 Earth Search C1 的原始波段和 SCL。高清使用按需加载的 jsDelivr onnxruntime-web 1.22.0 和用户本地 ONNX，未附模型。派生 PNG 请单独保存，项目包不携带模型和推断结果。
+NDVI 与匀色依赖 Earth Search C1 的原始波段和 SCL。高清使用按需加载的 jsDelivr onnxruntime-web 1.22.0 及下述内置模型，也可指定本地 ONNX。派生 PNG 请单独保存，项目包不携带模型和推断结果。
+
+## SEN2SRLite RGBN ×4 实验模型
+
+- [官方权重、模型加载器和许可](https://huggingface.co/tacofoundation/SEN2SR/tree/469e9b3a049f9320ba66b3a39b9655dbd31480b3/SEN2SRLite/NonReference_RGBN_x4) 采用 CC0-1.0。转换器固定来源修订及两份文件的 SHA-256，按 sen2sr 0.8.5 的 CNNSR 和 HardConstraint 前向逻辑构图。仓库内 ONNX 是本项目转换版。
+- models/sen2sr-lite-rgbn-x4.onnx 共 3888225 字节，SHA-256 为 adedaacb492c79c6c0d94cbd50296ce9bd43e2a5314a9cda71a3d7ba8342367c。输入 B04/B03/B02/B08 反射率，float32 NCHW 1×4×128×128，输出 1×4×512×512。
+- Python 3.12 下安装 numpy==2.3.5、onnx==1.23.2、safetensors==0.8.0 后在项目根运行 python tools/export_sen2sr.py。可追加包含两份原始权重的目录路径。转换无需推理。重新发布时同步 Worker 摘要与应用缓存版本。
+- 卷积使用融合权重。按该版上游代码，每个注意力块均读取同一初始特征，只有首尾块参与输出。保留非负截断和双三次插值。将频谱掩膜预先逆移位，对插值结果与 CNN 输出之差进行二维离散傅里叶变换、低通滤波和逆变换，再加回 CNN 输出。实数 MatMul 避免复数 FFT 算子，计算开销可能较高。尚未完成设备性能与参考模型数值对照。
+- 仅用户主动预检且 Worker 取得适配器后加载模型。模型使用独立 Cache Storage，按项目路径和摘要隔离。缓存不可用时当次加载仍可继续。运行库和原始波段仍可能需要网络。

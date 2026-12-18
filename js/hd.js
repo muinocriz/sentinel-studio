@@ -23,11 +23,11 @@ function hd(){
   processingDialog('一键高清 · '+f.date,
     '<fieldset id="hdOptions"><label>范围<select id="hdArea"><option>局部</option><option>整帧</option></select></label>'+
     '<div id="hdAxes">'+['X','Y'].map((axis,i)=>'<label>'+axis+' 位置<input type="range" id="hd'+axis+'" value="'+hdPosition[i]+'"></label>').join('')+'</div>'+
-    '<label>本地 ONNX（单文件）<input type="file" id="hdModel" accept=".onnx"></label></fieldset>'+
-    '<p id="hdPlan"></p><small>仅可信 RGBN 反射率模型，输入 1×4×128×128，输出 1×4×512×512。按需从 jsDelivr 加载 ONNX Runtime Web。模型留在本机。尚未验证 SEN2SRLite 等价性。</small>',
+    '<label>可选：使用本地 ONNX 替代默认模型<input type="file" id="hdModel" accept=".onnx"></label></fieldset>'+
+    '<p id="hdPlan"></p><small>默认 SEN2SRLite ×4，首次约 3.71 MiB，校验后缓存。自选文件仅限可信 RGBN 反射率模型，输入 1×4×128×128，输出 1×4×512×512。按需从 jsDelivr 加载 ONNX Runtime Web。本地文件不会上传。尚未验证 SEN2SRLite 等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
-      if(!file||file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
+      if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
       const worker=new Worker(hdWorkerURL,{type:'module'});
       const controls=$('hdOptions');
       controls.disabled=true;
@@ -41,13 +41,13 @@ function hd(){
             signal.removeEventListener('abort',abort);
             e.data.error?reject(Error(e.data.error)):resolve(e.data);
           };
-          worker.postMessage(data,data.file?[]:[data.buffer]);
+          worker.postMessage(data,data.init?[]:[data.buffer]);
         });
       }
       try{
-        status.textContent='检查设备、模型及算子兼容性…';
+        status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
         const quota=await navigator.storage?.estimate?.();
-        const {hash}=await run({file});
+        const {hash}=await run({init:true,file});
         signal.throwIfAborted();
         if(!confirm('模型 SHA-256 '+hash+'\n'+(quota?.quota?'站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB。':'')+'补取四波段并推理？')){status.textContent='已取消';return;}
         const w=roi.w/10,h=roi.h/10,stride=w+32;
@@ -96,7 +96,7 @@ function hd(){
         wrap.append(canvas,native);out.prepend(wrap,slide);
         status.textContent='左原图 · 右 AI 推断 · 模型 '+hash.slice(0,12);
       }finally{worker.terminate();controls.disabled=false;}
-    },'预检模型');
+    },'加载并预检模型');
   $('hdOptions').oninput=describe;
   describe();
   if(!navigator.gpu||!isSecureContext) $('processingStatus').textContent='当前环境不支持安全上下文 WebGPU';
