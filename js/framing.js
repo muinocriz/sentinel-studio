@@ -1,0 +1,78 @@
+// Normalized coordinates are independent of preview zoom and source resolution.
+const framing = (() => {
+  const ratios = ["完整影像","16:9","4:3","1:1","3:4","9:16","2.35:1"];
+  const limit = (n,a,b) => Math.max(a,Math.min(b,n));
+  function read(){
+    const r=design.roi || {};
+    return {
+      ratio:ratios.includes(r.ratio)?r.ratio:ratios[0],
+      scale:Number.isFinite(r.scale)?limit(r.scale,5,100):75,
+      x:Number.isFinite(r.x)?r.x:.5, y:Number.isFinite(r.y)?r.y:.5
+    };
+  }
+  function box(){
+    const r=read(), [a,b]=r.ratio.split(":").map(Number);
+    if(!b) return [0,0,1,1];
+    const aspect=a/b*frames[now].h/frames[now].w;
+    const w=Math.min(1,aspect)*r.scale/100,h=Math.min(1,1/aspect)*r.scale/100;
+    return [limit(r.x-w/2,0,1-w),limit(r.y-h/2,0,1-h),w,h];
+  }
+  function update(){
+    const [x,y,w,h]=box();
+    const on=read().ratio!==ratios[0];
+    $("roiScale").disabled=!on;
+    $("roiSize").textContent=on?Math.round(w*frames[now].w)+" × "+Math.round(h*frames[now].h)+" px · 单幅":"完整影像";
+    for(const el of document.querySelectorAll("#map .roiFrame")){
+      el.parentElement.hidden=!on;
+      Object.assign(el.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%"});
+    }
+  }
+  function save(patch){
+    design.roi={...read(),...patch};
+    const [x,y,w,h]=box();
+    Object.assign(design.roi,{x:x+w/2,y:y+h/2});
+    update();
+    window.scheduleSave?.();
+  }
+  function mount(){
+    const r=read();
+    $("roiTools").innerHTML='<label class="line">兴趣区域<select id="roiRatio">'+ratios.map(s=>'<option>'+s+'</option>').join("")+'</select></label><label class="line">范围<input type="range" min="5" max="100" id="roiScale"></label><small id="roiSize"></small><small> · 单图拖动选框，方向键微调</small>';
+    const ratio=$("roiRatio"),scale=$("roiScale");
+    ratio.value=r.ratio;scale.value=r.scale;
+    ratio.onchange=()=>save({ratio:ratio.value});
+    scale.oninput=()=>save({scale:+scale.value});
+    const map=$("map");
+    for(const parent of mode===2?map.querySelectorAll(".season .aiLayer"):[map]){
+      const mask=document.createElement("div"),el=document.createElement("div");
+      mask.style.cssText="position:absolute;inset:0;overflow:hidden;pointer-events:none";
+      el.className="roiFrame";
+      el.style.cssText="position:absolute;box-sizing:border-box;border:2px solid white;box-shadow:0 0 0 100vmax #0007,inset 0 0 0 1px #0008";
+      mask.append(el);parent.append(mask);
+      if(mode!==0)continue;
+      el.tabIndex=0;
+      el.setAttribute("aria-label","移动兴趣区域");
+      Object.assign(el.style,{pointerEvents:"auto",touchAction:"none",cursor:"move"});
+      el.onkeydown=e=>{
+        const step=e.shiftKey ? .05 : .005;
+        const d={ArrowUp:[0,-step],ArrowDown:[0,step],ArrowLeft:[-step,0],ArrowRight:[step,0]}[e.key];
+        if(!d)return;
+        e.preventDefault();e.stopPropagation();
+        const [x,y,w,h]=box();
+        save({x:x+w/2+d[0],y:y+h/2+d[1]});
+      };
+      el.onpointerdown=e=>{
+        if(e.button!==0)return;
+        e.stopPropagation();el.focus({preventScroll:true});el.setPointerCapture(e.pointerId);
+        const [x,y,w,h]=box(),inv=new DOMMatrix(getComputedStyle(map).transform).inverse();
+        el.onpointermove=p=>{
+          if(p.pointerId!==e.pointerId)return;
+          const v=new DOMPoint(p.clientX-e.clientX,p.clientY-e.clientY,0,0).matrixTransform(inv);
+          save({x:x+w/2+v.x/map.offsetWidth,y:y+h/2+v.y/map.offsetHeight});
+        };
+        el.onlostpointercapture=()=>el.onpointermove=null;
+      };
+    }
+    update();
+  }
+  return {mount,box,summary:()=>read().ratio===ratios[0]?"完整影像":"仅导出兴趣区域 · 单幅 "+read().ratio};
+})();

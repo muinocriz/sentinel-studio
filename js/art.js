@@ -118,11 +118,12 @@ function artwork() {
   const ctx = canvas.getContext("2d"),
     unit = Math.min(w, h) / 1080;
   const dark = $("paper").value === "dark", paper = dark ? "#121212" : "#ffffff", ink = dark ? "#ffffff" : "#121212";
-  const ready = prepareExportFont();
+  const crop = framing.box();
+  let ready;
   return {
     ink, canvas,
     async render(indices) {
-      await ready;
+      await (ready ||= prepareExportFont());
       ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
       function label(text, x, y, size, max, color = ink) {
@@ -154,12 +155,17 @@ function artwork() {
           continue;
         }
         const img = await imageAt(i);
-        const ratio = Math.min((cw - 4) / img.width, (ch - 4) / img.height),
-          iw = img.width * ratio,
-          ih = img.height * ratio;
-        const left=x+(cw-iw)/2, topEdge=y+(ch-ih)/2;
-        ctx.drawImage(img,left,topEdge,iw,ih);
-        await AI.overlay(ctx,i,left,topEdge,iw,ih);
+        const [sx,sy,sw,sh]=crop;
+        const ratio=Math.min((cw-4)/(img.width*sw),(ch-4)/(img.height*sh));
+        const iw=img.width*ratio, ih=img.height*ratio;
+        const left=x+(cw-iw*sw)/2, topEdge=y+(ch-ih*sh)/2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left,topEdge,iw*sw,ih*sh);
+        ctx.clip();
+        ctx.drawImage(img,sx*img.width,sy*img.height,sw*img.width,sh*img.height,left,topEdge,iw*sw,ih*sh);
+        await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih);
+        ctx.restore();
         ctx.fillStyle = paper + "e6";
         ctx.fillRect(
           x + 15 * unit,
@@ -206,7 +212,7 @@ async function output() {
   if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option></select></label></div><small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}完整保留取景范围。图文包包含 PNG 和 Markdown。</small>`,
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option></select></label></div><small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
       try {
@@ -275,5 +281,5 @@ async function output() {
   await preview();
 }
 function sizes() {
-  return '<label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="720x960">3:4 小图</option></select></label>';
+  return '<small>'+framing.summary()+'</small><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';
 }

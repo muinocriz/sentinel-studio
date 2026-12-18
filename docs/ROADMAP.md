@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.41.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.42.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.42.0
+
+新增六种兴趣区域比例，单图拖动或键盘微调，双图、四季及延时共用裁剪范围，成品按画幅等比留边。
 
 ## 0.41.0
 

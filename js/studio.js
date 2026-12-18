@@ -168,6 +168,7 @@ function paint() {
   $('chip').dataset.ai=enhanced.length?' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合'):'';
   $('chip').textContent+=$('chip').dataset.ai;
   fit();
+  framing.mount();
 }
 function fit() {
   let v = $("view"),
