@@ -27,6 +27,7 @@ function showFrames(list, config) {
     if (f.off) off.add(i);
     if (f.star) fav.add(i);
   });
+  AI.restore();
   now = mode = filter = 0;
   zoom = 1;
   $("scrub").max = list.length - 1;

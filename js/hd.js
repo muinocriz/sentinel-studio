@@ -31,6 +31,7 @@ function hd(){
   function resetSession(){
     release();
     $('ok').textContent='加载并预检模型';
+    $('hdCache').removeAttribute('title');
     $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
   }
   processingDialog('一键高清 · '+f.date,
@@ -68,7 +69,8 @@ function hd(){
         });
       }
       try{
-        if(!hash){
+        const initial=!hash;
+        if(initial){
           status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
           ({hash}=await run({init:true,file}));
@@ -76,6 +78,11 @@ function hd(){
           $('ok').textContent='补取四波段并推理';
           $('hdCache').textContent='模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
           $('hdCache').title='SHA-256 '+hash+(quota?.quota?' · 站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB':'');
+        }
+        const prior=await AI.find(f,roi,hash);
+        signal.throwIfAborted();
+        if(prior) return await AI.selectResult(f,prior,out,status);
+        if(initial){
           if(!confirm('模型已就绪。补取当前选区的四波段并推理？')){
             status.textContent='已暂停，可调整选区后直接推理';
             return;
@@ -114,18 +121,8 @@ function hd(){
           ctx.putImageData(block,x*4,y*4);
         }
         if(!valid) throw Error('范围内没有有效像元');
-        const label='Sentinel-2 原生 10 m，AI 推断至 2.5 m';
-        ctx.fillStyle='#102420';ctx.fillRect(0,canvas.height-28,canvas.width,28);
-        ctx.fillStyle='white';ctx.font='16px sans-serif';ctx.fillText(label,5,canvas.height-8,canvas.width-10);
-        const wrap=document.createElement('div'),slide=document.createElement('input');
-        wrap.style.cssText='position:relative;line-height:0';
-        native.style.cssText='width:100%;position:absolute;inset:0;image-rendering:pixelated';
-        slide.type='range';slide.style.width='100%';slide.setAttribute('aria-label','原图比例');
-        slide.oninput=()=>native.style.clipPath='inset(0 '+(100-slide.value)+'% 0 0)';
-        slide.oninput();
-        presentRaster(canvas,out,f.id+'-AI-'+roi.l+'-'+roi.t+'-'+hash.slice(0,12));
-        wrap.append(canvas,native);out.prepend(wrap,slide);
-        status.textContent='左原图 · 右 AI 推断 · 模型 '+hash.slice(0,12);
+        status.textContent='正在保存 AI 版本…';
+        await AI.save(f,g,roi,hash,canvas,native,out,status);
       }finally{controls.disabled=false;}
     },'加载并预检模型');
   const map=$('hdMap'),rect=$('hdRect');

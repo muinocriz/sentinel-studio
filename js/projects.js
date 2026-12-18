@@ -312,7 +312,7 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本浏览器自动保存。清理网站数据前请导出完整包。</p><label>最近项目<select id="recent"></select></label><button id="reopen">打开选中项目</button><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="note" id="packNote">完整包包括当前素材与收藏、排除和播放设置。</div>',
+    '<p>本浏览器自动保存。项目包包含原片，不含 AI 版本。清理网站数据前请另存增强 PNG。</p><label>最近项目<select id="recent"></select></label><button id="reopen">打开选中项目</button><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="note" id="packNote">完整包包括当前素材与收藏、排除和播放设置。</div>',
     "导出完整包",
     () => run(exportPack),
   );

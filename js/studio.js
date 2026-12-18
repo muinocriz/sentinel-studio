@@ -65,7 +65,7 @@ function draw() {
       )
       .map(
         (i) =>
-          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><img loading="lazy" src="${photos[i]}" alt=""><div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small></div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})">${AI.thumbnail(i)}<div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
@@ -118,14 +118,15 @@ function draw() {
 }
 function paint() {
   let a = mode === 1 ? pair() : active(),
-    src = (i) => '<img alt="' + date(i) + '" src="' + displaySource(i) + '">',
+    src = (i) => AI.source(i),
     img = src(now);
   if (mode === 1)
     img =
       a.length < 2
         ? '<div class="empty">至少需要两张入选影像</div>'
         : src(a.at(-1)) +
-          `<img id="left" src="${displaySource(a[0])}" style="clip-path:inset(0 ${100 - cut}% 0 0)"><div class="labels"><b>${date(a[0])}</b><b>${date(a.at(-1))}</b></div><div class="divider" id="edge" style="left:${cut}%"><b>‹ ›</b></div><input class="compare" aria-label="卷帘分界" type="range" min="0" max="100" value="${cut}" oninput="slide(this.value)">`;
+          AI.source(a[0],true) +
+          `<div class="labels"><b>${date(a[0])}</b><b>${date(a.at(-1))}</b></div><div class="divider" id="edge" style="left:${cut}%"><b>‹ ›</b></div><input class="compare" aria-label="卷帘分界" type="range" min="0" max="100" value="${cut}" oninput="slide(this.value)">`;
   if (mode === 2)
     img =
       '<div class="quarters">' +
@@ -151,6 +152,9 @@ function paint() {
     zoom === 1
       ? ["RGB · 预览", "WIPE · 预览", "四季 · 预览", "PLAY · 预览"][mode]
       : Math.round(zoom * 100) + "%";
+  const visible=mode===1?a:mode===2?quarters():[now];
+  const enhanced=visible.flatMap(i=>AI.layers(i));
+  if(enhanced.length) $('chip').textContent+=' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合');
   fit();
 }
 function fit() {
@@ -161,6 +165,11 @@ function fit() {
   let h = Math.min(v.clientHeight, v.clientWidth / ratio);
   m.style.height = h + "px";
   m.style.width = h * ratio + "px";
+  const focus=mode===0 && AI.layers(now).at(-1);
+  if(focus && !focus.full){
+    const [x,y,w,h]=focus.box;
+    m.style.transformOrigin=((x+w/2)*100)+'% '+((y+h/2)*100)+'%';
+  }
   m.style.transform = "scale(" + zoom + ")";
 }
 window.onresize = fit;

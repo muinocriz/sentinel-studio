@@ -681,7 +681,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     [data-theme=dark]{color-scheme:dark}
     [data-theme=dark] body{--g:#80e3c2;--line:#334943;--soft:#203e35;background:#101a18;color:#e4f2ed}
     [data-theme=dark] :is(header,aside,dialog,.bar,textarea,input,select,button:not(.flat,.pri),.divider b,.grid .tile button){background:#172623;border-color:var(--line)}
-    [data-theme=dark] :is(small,dialog p,dialog label,.hint,.info,.primarybox p,.tile button,.seg button){color:#afc7be}
+    [data-theme=dark] :is(small,.stat span,dialog p,dialog label,.hint,.info,.primarybox p,.tile button,.seg button){color:#afc7be}
     [data-theme=dark] :is(.badge,.seg,.note,#hits label,#quality label:has(input:checked),.tile:hover){background:var(--soft)}
     [data-theme=dark] :is(.seg .on,.boxicon,.headerTools button:hover){color:var(--g);background:var(--soft)}
     [data-theme=dark] .seg .on{background:#30594c}
@@ -690,6 +690,18 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     [data-theme=dark] .tile .gold{color:#ffd484}
     [data-theme=dark] .headerTools button{color:inherit;background:transparent}
     [data-theme=dark] .headerTools button:hover{background:var(--soft)}
+    .aiLayer{position:absolute;inset:0;pointer-events:none}
+    .aiLayer img{left:0;top:0}
+    .aiThumb{width:56px;height:65px;flex:none;border-radius:5px;background:#12211e}
+    .grid .aiThumb{width:100%;height:86px}
+    .tile.dim .aiThumb{opacity:.32}
+    .tile:has(.aiBadge) img,.aiThumb{outline:2px solid #9064eb;outline-offset:1px}
+    #cards .tile .aiBadge{position:static;display:block;background:#efe9ff;color:#5830a4;font-size:12px;font-weight:bold;border:0;border-radius:5px;padding:2px 6px;margin-top:4px}
+    #cards .tile .aiBadge:hover{background:#dfcbff}
+    [data-theme=dark] #cards .tile .aiBadge{color:#edddff;background:#503677}
+    #aiCompare img{max-width:100%}
+    #aiRemove{color:#c64c44;margin-top:8px}
+    [data-theme=dark] #aiRemove{color:#ffa698}
   </style>
   <header>
     <svg class="logo" viewBox="0 0 36 36">
@@ -708,7 +720,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
     <div class="headerTools">
-      <span class="version" title="当前加载的工作台版本">v0.26.0</span>
+      <span class="version" title="当前加载的工作台版本">v0.27.0</span>
       <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
       <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
     </div>
@@ -828,6 +840,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
   <dialog id="dlg"></dialog>
   <div id="toast" hidden></div>
   <script src="./vendor/proj4.js"></script>
+  <script src="./js/ai-versions.js"></script>
   <script src="./js/studio.js"></script>
   <script src="./js/catalog.js"></script>
   <script src="./vendor/leaflet.js"></script>

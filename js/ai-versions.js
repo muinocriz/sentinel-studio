@@ -1,0 +1,196 @@
+// Derived imagery is independent of project snapshots, source blobs and review flags.
+const AI = (() => {
+  const notice='Sentinel-2 原生 10 m，AI 推断至 2.5 m';
+  const urls=new Map();
+  let state=new Map(), ready=Promise.resolve();
+  const url=blob=>{
+    if(!urls.has(blob)) urls.set(blob,URL.createObjectURL(blob));
+    return urls.get(blob);
+  };
+  function release(blob){
+    if(urls.has(blob)) URL.revokeObjectURL(urls.get(blob));
+    urls.delete(blob);
+  }
+  function restore(){
+    for(const blob of urls.keys()) release(blob);
+    const session=state=new Map();
+    const g=current?.grid;
+    if(!g) return;
+    ready=Promise.all(frames.filter(f=>f.key && /^S2[A-Z]_MSIL2A_/.test(f.id)).map(async f=>{
+      const key=JSON.stringify(['ai-v1',pid,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]);
+      const group={key,items:[],selected:'original'};
+      session.set(f,group);
+      const data=await restoreFrame(key);
+      if(data?.version===1){
+        group.items=data.items;
+        group.selected=data.selected;
+      }
+    })).then(()=>{
+      if(state===session && [...session.values()].some(group=>group.items.length)) draw();
+    });
+  }
+  async function persist(group){
+    try{
+      await db('cache',group.key,{version:1,items:group.items,selected:group.selected});
+      return true;
+    }catch{
+      say('AI 版本未写入本机，请另存 PNG。刷新后可能丢失本次修改');
+      return false;
+    }
+  }
+  function kind(v){return v.full?'AI 整帧':'AI 局部';}
+  function layers(i){
+    const group=state.get(frames[i]);
+    if(!group || group.selected==='original') return [];
+    if(group.selected==='locals') return group.items.filter(v=>!v.full);
+    return group.items.filter(v=>v.id===group.selected);
+  }
+  function badge(i){
+    const list=state.get(frames[i])?.items;
+    if(!list?.length) return '';
+    const text=list.length>1?'AI ×'+list.length:kind(list[0]);
+    return '<button class="aiBadge" title="查看和管理增强版本" onclick="event.stopPropagation();AI.manage('+i+')">✧ '+text+'</button>';
+  }
+  function thumbnail(i){
+    const active=layers(i);
+    if(!active.length) return '<img loading="lazy" src="'+photos[i]+'" alt="">';
+    const frame=frames[i];
+    const pieces=active.map(v=>{
+      const [left,top,width,height]=v.box;
+      return '<image href="'+url(v.blob)+'" x="'+left*frame.w+'" y="'+top*frame.h+'" width="'+width*frame.w+'" height="'+height*frame.h+'" preserveAspectRatio="none"/>';
+    });
+    return '<svg class="aiThumb" viewBox="0 0 '+frame.w+' '+frame.h+'" preserveAspectRatio="xMidYMid meet" aria-label="增强缩略图">'+
+      '<image href="'+photos[i]+'" width="100%" height="100%"/>'+pieces.join('')+'</svg>';
+  }
+  function source(i,side=false){
+    const original='<img alt="'+date(i)+'" src="'+displaySource(i)+'">';
+    const patches=layers(i).map(v=>{
+      const [x,y,w,h]=v.box.map(n=>n*100+'%');
+      return '<img alt="'+kind(v)+'" src="'+url(v.blob)+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
+    }).join('');
+    return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
+  }
+  async function overlay(ctx,i,x,y,w,h){
+    const versions=layers(i);
+    for(const v of versions){
+      const img=new Image();
+      img.src=url(v.blob);
+      await img.decode();
+      const [l,t,r,b]=v.box;
+      ctx.drawImage(img,x+l*w,y+t*h,r*w,b*h);
+    }
+    return versions.length?(versions.some(v=>v.full)?'整帧':'局部')+' · '+notice:'';
+  }
+  function show(v,out){
+    const wrap=document.createElement('div'),slide=document.createElement('input');
+    const ai=new Image(),native=new Image();
+    ai.src=url(v.blob); native.src=url(v.native);
+    ai.alt=kind(v);native.alt='原生 10 m';
+    ai.style.width='100%';
+    wrap.style.cssText='position:relative;line-height:0;margin-top:10px';
+    native.style.cssText='width:100%;position:absolute;inset:0;image-rendering:pixelated';
+    slide.type='range';slide.style.width='100%';slide.setAttribute('aria-label','原图比例');
+    slide.oninput=()=>native.style.clipPath='inset(0 '+(100-slide.value)+'% 0 0)';
+    slide.oninput();
+    wrap.append(ai,native);
+    const save=document.createElement('button');
+    save.textContent='保存 PNG';
+    save.onclick=async()=>{
+      save.disabled=true;
+      try{
+        await ai.decode();
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.max(ai.naturalWidth,340);
+        canvas.height=ai.naturalHeight+32;
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(ai,0,0);
+        ctx.fillStyle='#102420';ctx.fillRect(0,ai.naturalHeight,canvas.width,32);
+        ctx.fillStyle='white';ctx.font='16px sans-serif';ctx.fillText(notice,6,canvas.height-9,canvas.width-12);
+        download(await canvasBlob(canvas),v.name+'.png');
+      }catch(e){say('保存失败：'+e.message);}
+      finally{save.disabled=false;}
+    };
+    const info=document.createElement('p');
+    info.textContent='左原片 · 右 '+kind(v)+' · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px · 模型 '+v.hash.slice(0,12);
+    out.replaceChildren(wrap,slide,info,save);
+  }
+  function manage(i){
+    const group=state.get(frames[i]);
+    if(!group?.items.length) return;
+    stop();mode=0;now=i;zoom=1;
+    modal('影像版本 · '+date(i),
+      '<label>显示版本<select id="aiVersions"></select></label><div id="aiCompare"></div><button id="aiRemove">删除此版本</button><p>AI 结果仅保存在当前浏览器，不随项目 ZIP 迁移。重叠区域优先显示较新的结果。</p>',
+      '应用并关闭',async()=>{
+        const choice=select.value;
+        group.selected=choice;
+        closeDlg();draw();
+        await persist(group);
+      });
+    const select=$('aiVersions'),out=$('aiCompare'),remove=$('aiRemove');
+    function preview(){
+      const item=group.items.find(v=>v.id===select.value);
+      remove.hidden=!item;
+      if(item) show(item,out);
+      else out.textContent=select.value==='locals'?'将按各自位置叠加全部局部增强结果。':'保留原始影像，关闭 AI 叠加。';
+    }
+    function options(){
+      select.replaceChildren(new Option('原始影像','original'));
+      if(group.items.filter(v=>!v.full).length>1) select.add(new Option('全部局部叠加','locals'));
+      for(const v of [...group.items].reverse()){
+        const r=v.roi;
+        select.add(new Option(kind(v)+' · '+new Date(v.time).toLocaleString()+' · '+r.l+', '+r.t+' · '+v.hash.slice(0,8),v.id));
+      }
+      select.value=group.selected;
+      preview();
+    }
+    select.onchange=preview;
+    remove.onclick=async()=>{
+      const item=group.items.find(v=>v.id===select.value);
+      if(!item||!confirm('删除此 AI 版本？原始影像会保留。')) return;
+      const items=group.items.filter(v=>v!==item);
+      let selected=group.selected;
+      if(selected===item.id) selected='original';
+      const locals=items.filter(v=>!v.full);
+      if(selected==='locals' && locals.length<2) selected=locals[0]?.id||'original';
+      remove.disabled=$('ok').disabled=true;
+      const ok=await persist({...group,items,selected});
+      remove.disabled=false;
+      if(ok){
+        Object.assign(group,{items,selected});
+        release(item.blob);release(item.native);
+        if(state.get(frames[i])===group) draw();
+      }
+      if(!select.isConnected || !$('dlg').open) return;
+      $('ok').disabled=false;
+      if(!ok){out.textContent='未能保存删除操作，原版本仍保留。';return;}
+      if(!items.length) closeDlg(); else options();
+    };
+    options();
+  }
+  function key(roi,hash){return [hash,roi.l,roi.t,roi.w,roi.h].join(':');}
+  async function find(f,roi,hash){
+    await ready;
+    return state.get(f)?.items.find(v=>v.id===key(roi,hash));
+  }
+  async function selectResult(f,v,out,status){
+    const group=state.get(f);
+    if(!group) throw Error('项目已切换，请重新打开影像');
+    const reused=group.items.includes(v);
+    if(!reused) group.items.push(v);
+    group.selected=v.id;
+    if(!v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
+    const saved=persist(group);
+    if(out.isConnected && $('dlg').open) show(v,out);
+    if(frames[now]===f){mode=0;zoom=1;}
+    draw();
+    status.textContent=(reused?'已复用相同结果':'增强完成')+((await saved)?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
+  }
+  async function save(f,g,roi,hash,canvas,native,out,status){
+    const [blob,original]=await Promise.all([canvasBlob(canvas),canvasBlob(native)]);
+    const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
+    const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,native:original,
+      full:roi.w===g.w && roi.h===g.h,name:f.id+'-AI-'+roi.l+'-'+roi.t+'-'+hash.slice(0,12)};
+    await selectResult(f,v,out,status);
+  }
+  return {restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
+})();

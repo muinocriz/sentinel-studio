@@ -134,7 +134,14 @@ function artwork() {
         const ratio = Math.min((cw - 4) / img.width, (ch - 4) / img.height),
           iw = img.width * ratio,
           ih = img.height * ratio;
-        ctx.drawImage(img, x + (cw - iw) / 2, y + (ch - ih) / 2, iw, ih);
+        const left=x+(cw-iw)/2, topEdge=y+(ch-ih)/2;
+        ctx.drawImage(img,left,topEdge,iw,ih);
+        const aiLabel=await AI.overlay(ctx,i,left,topEdge,iw,ih);
+        if(aiLabel){
+          ctx.fillStyle='#081d1bd9';
+          ctx.fillRect(x+2,y+ch-43*unit-2,cw-4,43*unit);
+          label(aiLabel,x+12*unit,y+ch-14*unit,22,cw-24*unit);
+        }
         ctx.fillStyle = "#081d1bce";
         ctx.fillRect(
           x + 15 * unit,
