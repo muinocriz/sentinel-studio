@@ -249,7 +249,7 @@ async function importFiles(input) {
     if (
       c?.grid &&
       Number.isInteger(c.city) &&
-      (c.city === CUSTOM_AREA || places[c.city]) &&
+      (c.city === CUSTOM_AREA || places[c.city] || (c.city >= 1 && c.city <= 5)) &&
       [0, 1, 2].includes(c.method) &&
       Array.isArray(c.values) &&
       c.values.length === 4 &&
@@ -260,7 +260,7 @@ async function importFiles(input) {
     ) {
       const grid = gridFor(c.method, c.values);
       if (JSON.stringify(grid) === JSON.stringify(c.grid))
-        config = { ...c, grid, title: config.title };
+        config = { ...c, city: places[c.city] ? c.city : CUSTOM_AREA, grid, title: config.title };
     }
   } else {
     for (const f of chosen) {
