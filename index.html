@@ -678,18 +678,32 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
 @media(max-width:1250px){header .navhint{display:none}}
 @media(max-width:1000px){header .badge{display:none}}
 @media(max-width:600px){header{display:grid;grid-template-columns:auto 1fr auto auto}header .headerTools{grid-area:1/3/2/5}header .sp{display:none}header>button:first-of-type{grid-column:1/3}header>button.pri{grid-column:3/5}}
-    [data-theme=dark]{color-scheme:dark}
-    [data-theme=dark] body{--g:#80e3c2;--line:#334943;--soft:#203e35;background:#101a18;color:#e4f2ed}
-    [data-theme=dark] :is(header,aside,dialog,.bar,textarea,input,select,button:not(.flat,.pri),.divider b,.grid .tile button){background:#172623;border-color:var(--line)}
-    [data-theme=dark] :is(small,.stat span,dialog p,dialog label,.hint,.info,.primarybox p,.tile button,.seg button){color:#afc7be}
-    [data-theme=dark] :is(.badge,.seg,.note,#hits label,#quality label:has(input:checked),.tile:hover){background:var(--soft)}
-    [data-theme=dark] :is(.seg .on,.boxicon,.headerTools button:hover){color:var(--g);background:var(--soft)}
-    [data-theme=dark] .seg .on{background:#30594c}
-    [data-theme=dark] .tile.sel{background:#143f33;border-color:#54c19f}
-    [data-theme=dark] .primarybox{background:linear-gradient(145deg,#163b31,#162722);border-color:#335448}
+    [data-theme=dark]{color-scheme:dark;background:#121212}
+    [data-theme=dark] body{
+      --g:#a8c7fa;--line:#414141;--soft:#292929;--panel:#1e1e1e;
+      background:#121212;color:#f1f1f1;accent-color:var(--g);
+    }
+    [data-theme=dark] :is(header,aside,dialog,.bar,textarea,input,select,button:not(.flat,.pri),.divider b,.grid .tile button){
+      background:var(--panel);border-color:var(--line)
+    }
+    [data-theme=dark] :is(small,.stat span,dialog p,dialog label,.hint,.info,.primarybox p,.tile button,.seg button,.empty,.season){color:#c4c4c4}
+    [data-theme=dark] :is(.badge,.seg,.note,#hits label,#quality label:has(input:checked),.tile:hover,#toast){background:var(--soft)}
+    [data-theme=dark] :is(.seg button,.headerTools button){background:transparent}
+    [data-theme=dark] :is(.seg .on,.tile.sel){background:#263348;color:#d7e6ff;border-color:var(--g)}
+    [data-theme=dark] .primarybox{background:#252525;border-color:var(--line)}
+    [data-theme=dark] .boxicon{color:var(--g)}
     [data-theme=dark] .tile .gold{color:#ffd484}
-    [data-theme=dark] .headerTools button{color:inherit;background:transparent}
+    [data-theme=dark] button:hover{border-color:var(--g)}
+    [data-theme=dark] button:focus-visible{outline-color:var(--g)}
+    [data-theme=dark] button.pri{background:var(--g);color:#102b4c}
+    [data-theme=dark] button.pri:hover{background:#c5dcff}
     [data-theme=dark] .headerTools button:hover{background:var(--soft)}
+    [data-theme=dark] :is(.stage,.season,.aiThumb){background:#090909}
+    [data-theme=dark] :is(.chip,.labels b,.season b,.tools button){background:#171717dc;color:#fff}
+    [data-theme=dark] dialog::backdrop{background:#0009}
+    [data-theme=dark] #hdRect{outline-color:var(--g);box-shadow:0 0 0 100vmax #0008}
+    [data-theme=dark] .logo rect{fill:#303134}
+    [data-theme=dark] .logo path:first-of-type{fill:var(--g)}
     .aiLayer{position:absolute;inset:0;pointer-events:none}
     .aiLayer img{left:0;top:0}
     .aiThumb{width:56px;height:65px;flex:none;border-radius:5px;background:#12211e}
@@ -720,7 +734,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
     <div class="headerTools">
-      <span class="version" title="当前加载的工作台版本">v0.28.0</span>
+      <span class="version" title="当前加载的工作台版本">v0.29.0</span>
       <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
       <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
     </div>
