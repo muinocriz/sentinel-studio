@@ -1,13 +1,27 @@
+// One shared FIFO for all dates and layers. Release after reading the body.
+function limitReads(limit) {
+  const waiting = [];
+  let busy = 0;
+  return async (work) => {
+    if (busy < limit) busy++;
+    else await new Promise(resolve => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      if (waiting.length) waiting.shift()();
+      else busy--;
+    }
+  };
+}
+const rangeSlot = limitReads(8);
 // Limit Range concurrency per COG, synthesize only the hidden range metadata from STAC file:size.
 async function windowData(asset, bounds, spacing, signal) {
   const url = new URL(asset.href);
   if (url.protocol !== "https:" || !url.hostname.endsWith(".amazonaws.com"))
     throw Error("不支持的影像地址");
-  let slots = [Promise.resolve(), Promise.resolve()],
-    turn = 0;
   function request({ headers }) {
-    const index = turn++ % 2;
-    return (slots[index] = slots[index].then(async () => {
+    return rangeSlot(async () => {
+      signal.throwIfAborted();
       const r = await fetch(url, { headers, signal });
       if (r.status !== 206) {
         await r.body?.cancel();
@@ -28,7 +42,7 @@ async function windowData(asset, bounds, spacing, signal) {
             "/" +
             (asset["file:size"] || "*"),
       };
-    }));
+    });
   }
   const tif = await GeoTIFF.fromCustomClient(
     { request },
@@ -62,7 +76,19 @@ async function windowData(asset, bounds, spacing, signal) {
     return data.subarray(i, i + im.getSamplesPerPixel());
   };
 }
-async function mosaic(row, g, width, signal) {
+async function mosaic(row, g, width, parent) {
+  const job = new AbortController();
+  const stopJob = () => job.abort();
+  parent.throwIfAborted();
+  parent.addEventListener("abort", stopJob);
+  try {
+    return await renderFrame(row, g, width, job.signal);
+  } finally {
+    parent.removeEventListener("abort", stopJob);
+    stopJob();
+  }
+}
+async function renderFrame(row, g, width, signal) {
   const step = Math.max(10, g.w / width, g.h / 2160),
     w = Math.round(g.w / step),
     h = Math.round(g.h / step);
@@ -75,7 +101,8 @@ async function mosaic(row, g, width, signal) {
     cloud = 0,
     shadow = 0,
     unknown = 0;
-  for (const it of row.tiles) {
+  async function readTile(it) {
+    signal.throwIfAborted();
     const code = it.properties["proj:epsg"];
     if (!code) throw Error("图幅缺少坐标系");
     const tr =
@@ -96,15 +123,26 @@ async function mosaic(row, g, width, signal) {
         Math.max(...xs) + 100,
         Math.max(...ys) + 100,
       ];
-    const rgb = await windowData(it.assets.visual, bounds, step, signal);
+    const [rgb, scl] = await Promise.all([
+      windowData(it.assets.visual, bounds, step, signal),
+      it.assets.scl
+        ? windowData(it.assets.scl, bounds, step, signal).catch(e => {
+            signal.throwIfAborted();
+            return null;
+          })
+        : null,
+    ]);
+    return { rgb, scl, tr };
+  }
+  // Read two tiles ahead, composite in catalog order even on overlap.
+  const start = it => readTile(it).catch(error => ({ error }));
+  const pending = row.tiles.slice(0, 2).map(start);
+  let next = pending.length;
+  while (pending.length) {
+    const { rgb, scl, tr, error } = await pending.shift();
+    if (error) throw error;
+    if (next < row.tiles.length) pending.push(start(row.tiles[next++]));
     if (!rgb) continue;
-    let scl = null;
-    if (it.assets.scl)
-      try {
-        scl = await windowData(it.assets.scl, bounds, step, signal);
-      } catch (e) {
-        if (signal.aborted) throw e;
-      }
     for (let y = 0; y < h; y++) {
       if (y % 128 === 0) {
         await new Promise((r) => setTimeout(r, 0));

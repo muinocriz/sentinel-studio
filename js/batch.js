@@ -82,7 +82,8 @@ async function downloadRows() {
   fields.forEach((e) => (e.disabled = true));
   $("load").textContent = "停止";
   $("finish").hidden = true;
-  for (const row of rows) {
+  let cursor = 0;
+  async function take(row) {
     const key = JSON.stringify([
       config.grid,
       config.width,
@@ -97,6 +98,7 @@ async function downloadRows() {
           frames.find((f) => f.id === row.id)) ||
         memory.get(key) ||
         (await window.restoreFrame?.(key));
+      ctrl.signal.throwIfAborted();
       if (!frame) {
         for (let retry = 0; retry < 2; retry++) {
           try {
@@ -114,11 +116,19 @@ async function downloadRows() {
       memory.set(key, frame);
       list.push(frame);
     } catch (e) {
-      if (ctrl.signal.aborted) break;
+      if (ctrl.signal.aborted) return;
       errors.push(row.date + " " + e.message);
     }
-    if (ctrl.signal.aborted) break;
+    progress.textContent = "已处理 " + (list.length + errors.length) + "/" + rows.length;
   }
+  async function consume() {
+    while (!ctrl.signal.aborted && cursor < rows.length)
+      await take(rows[cursor++]);
+  }
+  const parallel = navigator.deviceMemory <= 4 ? 2 : 3;
+  await Promise.all(Array.from({ length: Math.min(parallel, rows.length) }, consume));
+  const order = new Map(rows.map((row, i) => [row.id, i]));
+  list.sort((a, b) => order.get(a.id) - order.get(b.id));
   queue = null;
   if (!progress.isConnected) return;
   fields.forEach((e) => (e.disabled = false));
