@@ -227,6 +227,37 @@ async function mosaic(row, g, width, parent, mode = 'full') {
     stopJob();
   }
 }
+// Estimate marginal coverage on a small geographic grid. STAC boxes can
+// overestimate the footprint, so ordering never removes fallback candidates.
+function planTiles(tiles,g){
+  const candidates=tiles.map(it=>({it,cells:[]}));
+  if(tiles.length<2 || !g.bbox || !tiles.every(it=>it.bbox?.length===4 && it.bbox.every(Number.isFinite)))
+    return candidates.map(({it})=>({it,parallel:tiles.length>1}));
+  const [left,bottom,right,top]=g.bbox;
+  const side=16;
+  for(const c of candidates){
+    const [west,south,east,north]=c.it.bbox;
+    for(let j=0;j<side;j++) for(let i=0;i<side;i++){
+      const lon=left+(right-left)*(i+.5)/side;
+      const lat=bottom+(top-bottom)*(j+.5)/side;
+      if(lon>=west && lon<=east && lat>=south && lat<=north) c.cells.push(j*side+i);
+    }
+  }
+  const covered=new Set(),plan=[];
+  while(candidates.length){
+    let best=0,gain=-1;
+    candidates.forEach(({cells},i)=>{
+      let score=0;
+      for(const cell of cells) if(!covered.has(cell)) score++;
+      if(score>gain){best=i;gain=score;}
+    });
+    const [{it,cells}]=candidates.splice(best,1);
+    for(const cell of cells) covered.add(cell);
+    plan.push({it,parallel:gain>0 && covered.size<side*side});
+  }
+  return plan;
+}
+
 async function renderFrame(row, g, width, signal, mode) {
   const step = Math.max(10, g.w / width, g.h / 2160),
     w = Math.round(g.w / step),
@@ -273,14 +304,15 @@ async function renderFrame(row, g, width, signal, mode) {
     ]);
     return { rgb, scl, tr };
   }
-  // Read two tiles ahead, composite in catalog order even on overlap.
-  const start = it => readTile(it).catch(error => ({ error }));
-  const pending = row.tiles.slice(0, 2).map(start);
-  let next = pending.length;
-  while (pending.length) {
-    const { rgb, scl, tr, error } = await pending.shift();
-    if (error) throw error;
-    if (next < row.tiles.length) pending.push(start(row.tiles[next++]));
+  const plan=planTiles(row.tiles,g);
+  const start=it=>readTile(it).catch(error=>({error}));
+  let pending=null;
+  for(let i=0;i<plan.length && valid<w*h;i++){
+    signal.throwIfAborted();
+    const task=pending || start(plan[i].it);
+    pending=plan[i].parallel && i+1<plan.length ? start(plan[i+1].it) : null;
+    const {rgb,scl,tr,error}=await task;
+    if(error) throw error;
     if (!rgb) continue;
     for (let y = 0; y < h; y++) {
       if (!tileThread && y % 128 === 0) {
@@ -317,7 +349,7 @@ async function renderFrame(row, g, width, signal, mode) {
   if (!blob) throw Error("浏览器无法生成图像");
   return {
     id: row.id,
-    itemIds: row.tiles.map(it => it.id),
+    itemIds: plan.map(({it}) => it.id),
     date: row.date,
     tiles: row.tiles
       .map((t) => t.properties["s2:product_uri"].split("_")[5])

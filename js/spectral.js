@@ -24,7 +24,9 @@ async function sourceItems(frame, grid, signal) {
   if (!row || names.slice().sort().join() !== frame.tiles.split(' + ').sort().join()
       || (ids && ids.length !== names.length))
     throw Error('无法匹配原始过境及全部图幅，请重新检索取图');
-  return row.tiles;
+  // Preserve the overlap priority of the source frame, even if STAC reordered it.
+  if(ids) return row.tiles.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
+  return planTiles(row.tiles,grid).map(({it})=>it);
 }
 
 function hasSource(f) {
@@ -52,7 +54,10 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
     return combined;
   }
   const planes = keys.map(()=>new Float32Array(w*h).fill(NaN));
+  let remaining=w*h;
   for (const it of sources) {
+    if(!remaining) break;
+    signal.throwIfAborted();
     const epsg = it.properties['proj:epsg'];
     if (!epsg) throw Error('缺少图幅坐标系');
     const project = epsg===grid.epsg ? p=>p : proj4(zoneCRS(grid.epsg),zoneCRS(epsg)).forward;
@@ -77,7 +82,10 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
         if(Number.isFinite(planes[0][i])) continue;
         const p=project([grid.l+(x+.5)*grid.w/w,grid.t-(y+.5)*grid.h/h]);
         const values=readers.map(read=>read(...p));
-        if(values.every(Number.isFinite)) values.forEach((v,j)=>planes[j][i]=v);
+        if(values.every(Number.isFinite)){
+          values.forEach((v,j)=>planes[j][i]=v);
+          remaining--;
+        }
       }
     }
   }

@@ -14,3 +14,4 @@
 工程 v1 草案：project.json 保存 schemaVersion、id、aoiVersions、observations、assets、decisions、works、sync。候选资产通过 observationId 与过境关联，每个作品独立保存 orderedFrameIds、preset、labels 和裁剪。manifest.json 存路径、长度、SHA-256。导入拒绝绝对路径、上级穿越、重复目标和超限解压，校验通过后事务切换；遇到未来版本只读提示。浏览器已缓存不等于已备份。
 
 仅用户主动查询或补齐触发影像网络，重新筛选和重排版不联网。明确缺件时征求补取选择。认证不依赖公共代理；CDSE 跳转不等于取得授权。
+图幅优先级按 STAC 外包框对选区 16×16 采样点的新增覆盖排序。估计仍有缺口时预读下一幅，预估覆盖完整后按需逐幅补空。仅实际像素全部填满时结束。图幅清单保留全部来源供原生波段补取，后续按原帧图幅优先级匹配。
