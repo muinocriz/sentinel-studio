@@ -747,6 +747,7 @@
         </div>
         <p>选取局部或整帧，查看 10 m 到 2.5 m 的超分方案。</p>
         <button class="pri full" onclick="hd()">高清参数演示</button>
+        <button class="full" onclick="openNDVI()">植被指数 · NDVI</button>
       </div>
       <div class="rule"></div>
       <div class="line">
@@ -782,6 +783,7 @@
   <script src="./js/video.js"></script>
   <script src="./js/review.js"></script>
   <script src="./js/projects.js"></script>
+  <script src="./js/spectral.js"></script>
   <script>
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker

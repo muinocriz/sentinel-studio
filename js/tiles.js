@@ -231,6 +231,7 @@ async function renderFrame(row, g, width, signal, mode) {
   if (!blob) throw Error("浏览器无法生成图像");
   return {
     id: row.id,
+    itemIds: row.tiles.map(it => it.id),
     date: row.date,
     tiles: row.tiles
       .map((t) => t.properties["s2:product_uri"].split("_")[5])

@@ -1,0 +1,114 @@
+// Derived products always resolve the source pass, never the display JPEG.
+async function sourceItems(frame, grid, signal) {
+  const ids = frame.itemIds;
+  const start = Date.parse(frame.date + 'T00:00:00+08:00');
+  const q = new URLSearchParams({
+    bbox: grid.bbox.join(','), limit: 100,
+    datetime: new Date(start).toISOString() + '/' + new Date(start+86399999).toISOString()
+  });
+  const response = await fetch(endpoint+'?'+q, {signal});
+  if (!response.ok) throw Error('无法补取目录 HTTP '+response.status);
+  const data = await response.json();
+  const row = group(data.features.filter(it => !ids || ids.includes(it.id)))
+    .find(r => r.id === frame.id);
+  const names = row?.tiles.map(t=>t.properties['s2:product_uri'].split('_')[5]);
+  if (!row || names.slice().sort().join() !== frame.tiles.split(' + ').sort().join()
+      || (ids && ids.length !== names.length))
+    throw Error('无法匹配原始过境及全部图幅，请重新检索取图');
+  return row.tiles;
+}
+
+function hasSource(f) {
+  return current?.grid?.bbox && /^S2[A-Z]_MSIL2A_/.test(f.id);
+}
+
+async function readBands(frame, grid, w, h, keys, signal, spacing=10) {
+  const planes = keys.map(()=>new Float32Array(w*h).fill(NaN));
+  for (const it of await sourceItems(frame, current.grid, signal)) {
+    const epsg = it.properties['proj:epsg'];
+    if (!epsg) throw Error('缺少图幅坐标系');
+    const project = epsg===grid.epsg ? p=>p : proj4(zoneCRS(grid.epsg),zoneCRS(epsg)).forward;
+    const corners = [0,1].flatMap(i=>[0,1].map(j=>project([grid.l+i*grid.w,grid.t-j*grid.h])));
+    const xs=corners.map(p=>p[0]), ys=corners.map(p=>p[1]);
+    const bounds=[Math.min(...xs)-100,Math.min(...ys)-100,Math.max(...xs)+100,Math.max(...ys)+100];
+    const readers = await Promise.all(keys.map(async key=>{
+      const a=it.assets[key], meta=a?.['raster:bands']?.[0];
+      if (!a || (key!=='scl' && !(meta?.scale>0 && Number.isFinite(meta.offset??0))))
+        throw Error('波段或反射率定标信息缺失 '+key);
+      const sample=await windowData(a,bounds,spacing,signal);
+      return (x,y)=>{
+        const dn=sample?.(x,y)?.[0];
+        if (!Number.isFinite(dn) || dn===(meta?.nodata??0)) return NaN;
+        return key==='scl'?dn:dn*meta.scale+(meta.offset??0);
+      };
+    }));
+    for(let y=0;y<h;y++){
+      if(y%96===0){ await new Promise(r=>setTimeout(r,0)); signal.throwIfAborted(); }
+      for(let x=0;x<w;x++){
+        const i=y*w+x;
+        if(Number.isFinite(planes[0][i])) continue;
+        const p=project([grid.l+(x+.5)*grid.w/w,grid.t-(y+.5)*grid.h/h]);
+        const values=readers.map(read=>read(...p));
+        if(values.every(Number.isFinite)) values.forEach((v,j)=>planes[j][i]=v);
+      }
+    }
+  }
+  return planes;
+}
+
+function processingDialog(title, form, action, label='开始处理') {
+  const ctrl=new AbortController();
+  modal(title,form+'<p role="status" id="processingStatus"></p><div id="derived"></div>',label,async()=>{
+    const button=$('ok'), status=$('processingStatus'), out=$('derived');
+    button.disabled=true;
+    out.replaceChildren();
+    status.textContent='处理中，关闭可取消';
+    try { await action(ctrl.signal,status,out); }
+    catch(e){ status.textContent=e.message; }
+    finally {button.disabled=false;}
+  });
+  $('dlg').addEventListener('close',()=>ctrl.abort(),{once:true});
+}
+function presentRaster(canvas,out,name) {
+  canvas.style.width='100%';
+  const save=document.createElement('button');
+  save.textContent='保存 PNG';
+  save.onclick=()=>canvas.toBlob(blob=>blob?download(blob,name+'.png'):say('无法编码 PNG'));
+  out.append(canvas,save);
+}
+function openNDVI(){
+  const f=frames[now], g=current?.grid;
+  if(!hasSource(f)) return say('需要 AWS 取图帧，无法从 RGB 反推 NDVI');
+  const {w,h}=f;
+  processingDialog('植被指数 · '+f.date,
+    '<p>补取 B08、B04 和 SCL，按展示网格采样。原始窗口约 '+Math.ceil(g.w*g.h*.0425/1048576)+' MiB（未压缩，实际传输随分块变化）。透明区域为云、云影或无效值。季节变化也会影响指数。</p>',
+    async(signal,status,out)=>{
+      const [nir,red,scl]=await readBands(f,g,w,h,['nir','red','scl'],signal);
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(w,320); canvas.height=h+44;
+      const ctx=canvas.getContext('2d'), image=ctx.createImageData(w,h);
+      const palette=[[42,79,151],[186,201,218],[242,222,170],[130,186,84],[0,78,44]];
+      const color=v=>{
+        const t=Math.min(4,Math.max(0,(v+1)*2)), k=Math.min(3,Math.floor(t));
+        return palette[k].map((a,j)=>a+(palette[k+1][j]-a)*(t-k));
+      };
+      let count=0;
+      for(let i=0;i<w*h;i++){
+        const d=nir[i]+red[i];
+        if(![2,4,5,6].includes(scl[i]) || !(d>1e-5)) continue;
+        image.data.set([...color((nir[i]-red[i])/d),255],4*i); count++;
+      }
+      if(!count) throw Error('没有可用的晴空像元');
+      ctx.putImageData(image,Math.floor((canvas.width-w)/2),0);
+      ctx.fillStyle='white'; ctx.fillRect(0,h,canvas.width,44);
+      for(let i=0;i<canvas.width;i++){
+        ctx.fillStyle='rgb('+color(i*2/(canvas.width-1)-1).map(Math.round)+')';
+        ctx.fillRect(i,h,1,12);
+      }
+      ctx.fillStyle='#163329'; ctx.font='14px sans-serif';
+      ctx.fillText('−1',3,h+33); ctx.fillText('0',canvas.width/2-4,h+33);
+      ctx.fillText('+1',canvas.width-23,h+33); ctx.fillText('NDVI '+f.date,30,h+33);
+      status.textContent='有效像元 '+(count*100/(w*h)).toFixed(1)+'%';
+      presentRaster(canvas,out,f.id+'-NDVI');
+    },'补取并计算');
+}
