@@ -23,7 +23,7 @@ function videoDialog() {
         msg = $("encoding"),
         ctl = new AbortController();
       $("dlg").addEventListener("close", () => ctl.abort(), { once: true });
-      const fields = [...$("dlg").querySelectorAll("select,input,#ok")];
+      const fields = [...$("dlg").querySelectorAll("select,input,.osmStyles button,#ok")];
       fields.forEach((e) => (e.disabled = true));
       let writer;
       try {

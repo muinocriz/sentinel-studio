@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.44.1**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.45.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.45.0
+
+工作台及图片、视频导出新增 OSM 地标字号、密度、文字不透明度、路网线宽及不透明度。预览与导出统一使用思源黑体。待用户验收。
 
 ## 0.44.1
 

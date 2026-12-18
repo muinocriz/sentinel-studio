@@ -53,20 +53,35 @@ const studioOSM = (() => {
     }
     return cache.get(key);
   }
-  function raster(data,w,h,crop,road,poi,font){
+  const fields=[
+    ["字号",35,140,65],["地标密度",0,100,45],["文字不透明度",0,100,90],
+    ["路网线宽",20,180,70],["路网不透明度",0,100,55]
+  ];
+  const presets=[fields.map(f=>f[3]),[55,25,80,50,35],[100,100,100,100,100]];
+  let style=presets[0], expanded=false;
+  try {
+    const saved=JSON.parse(localStorage.getItem("studio.osm.v1"));
+    if(Array.isArray(saved)&&fields.every(([,min,max],i)=>Number.isInteger(saved[i])&&saved[i]>=min&&saved[i]<=max))style=saved;
+  } catch {}
+  function raster(data,w,h,crop,road,poi,values){
+    const [scale,density,alpha,width,opacity]=values;
     const canvas=document.createElement("canvas");
     canvas.width=Math.max(1,Math.round(w));canvas.height=Math.max(1,Math.round(h));
     const ctx=canvas.getContext("2d"),[l,t,r,b]=crop;
     const X=x=>(x-l)*w/r,Y=y=>(y-t)*h/b;
-    const size=Math.max(10,Math.min(30,Math.min(w,h)/36));
-    if(road){
+    const base=Math.max(10,Math.min(30,Math.min(w,h)/36)),size=base*scale/100;
+    if(road&&opacity){
       ctx.beginPath();
       for(const line of data.lines)line.forEach(([x,y],i)=>i?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));
-      ctx.lineJoin="round";ctx.strokeStyle="#161616bb";ctx.lineWidth=size*.22;ctx.stroke();
-      ctx.strokeStyle="#ffdf8a";ctx.lineWidth=size*.11;ctx.stroke();
+      ctx.lineJoin="round";ctx.strokeStyle="#161616bb";ctx.lineWidth=base*.22*width/100;ctx.stroke();
+      ctx.strokeStyle="#ffdf8a";ctx.lineWidth=base*.11*width/100;ctx.stroke();
+      ctx.globalCompositeOperation="destination-in";
+      ctx.globalAlpha=opacity/100;ctx.fillRect(0,0,w,h);
+      ctx.globalCompositeOperation="source-over";
     }
-    if(poi){
-      ctx.font="600 "+size+"px "+font;
+    if(poi&&density&&alpha){
+      ctx.globalAlpha=alpha/100;
+      ctx.font="600 "+size+"px StudioHan";
       ctx.lineWidth=size*.23;ctx.strokeStyle="#121212";ctx.fillStyle="#fff";
       const used=[];
       for(const [u,v,name] of data.labels){
@@ -74,45 +89,89 @@ const studioOSM = (() => {
         if(x<2||y<size||x>=w||y>h-size*.3)continue;
         const end=x+ctx.measureText(txt).width;
         if(end>w-2||used.some(([a,b,c])=>Math.abs(y-b)<size*1.5&&x<c+size&&end>a-size))continue;
-        used.push([x,y,end]);ctx.strokeText(txt,x,y);ctx.fillText(txt,x,y);
+        used.push([x,y,end,txt]);
+      }
+      for(const [x,y,,txt] of used.slice(0,Math.ceil(used.length*density/100))){
+        ctx.strokeText(txt,x,y);ctx.fillText(txt,x,y);
       }
     }
     return canvas;
   }
   function controls(prefix){
     const disabled=grid()?"":" disabled";
-    return '<label><input type="checkbox" id="'+prefix+'Road"'+disabled+(roads?' checked':'')+'> 路网</label> <label><input type="checkbox" id="'+prefix+'Poi"'+disabled+(places?' checked':'')+'> 地标</label>';
+    const inputs=fields.map(([name,min,max],i)=>
+      `<label>${name}<input type="range" min="${min}" max="${max}" value="${style[i]}"${disabled}><output>${style[i]}%</output></label>`).join("");
+    return `<div id="${prefix}Styles" class="osmStyles" oninput="studioOSM.change(this)">
+      <label><input type="checkbox" id="${prefix}Road"${disabled}${roads?' checked':''}> 路网</label>
+      <label><input type="checkbox" id="${prefix}Poi"${disabled}${places?' checked':''}> 地标</label>
+      <details ${prefix==="view"&&expanded?"open":""}><summary>叠加样式</summary>${inputs}
+      ${["恢复推荐","影像优先","接近原样"].map((name,i)=>`<button type="button"${disabled} onclick="studioOSM.applyPreset(this,${i})">${name}</button>`).join("")}
+      <br><small>开启对应图层后可见 · 密度按避让后的地标数计算</small></details></div>`;
+  }
+  const sliders=root=>[...root.querySelectorAll('input[type=range]')];
+  function applyPreset(button,i){
+    const root=button.closest(".osmStyles");
+    sliders(root).forEach((input,j)=>input.value=presets[i][j]);
+    root.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  let redraw;
+  function change(root){
+    const values=sliders(root).map(input=>{
+      input.nextElementSibling.value=input.value+"%";
+      return Number(input.value);
+    });
+    if(root.id!=="viewStyles")return;
+    roads=$("viewRoad").checked;places=$("viewPoi").checked;
+    style=values;
+    try{localStorage.setItem("studio.osm.v1",JSON.stringify(style))}catch{}
+    redraw();
   }
   function mount(){
     const g=grid(),map=$("map"),tools=$("osmTools");
     if(session!==design||!g){session=design;roads=places=false}
-    tools.innerHTML='<b>OpenStreetMap</b> '+controls("view")+'<br><small role="status" id="osmStatus"></small>';
+    expanded=tools.querySelector("details")?.open??false;
+    tools.innerHTML='<b>OpenStreetMap · 现况</b>'+controls("view")+'<small role="status" id="osmStatus"></small>';
     const status=$("osmStatus");
-    $("viewRoad").onchange=$("viewPoi").onchange=()=>{
-      roads=$("viewRoad").checked;places=$("viewPoi").checked;
-      paint();
+    let revision=0,frame;
+    redraw=()=>{
+      const token=++revision;
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(async()=>{
+        const stale=()=>!status.isConnected||token!==revision;
+        if(stale())return;
+        map.querySelectorAll(".osmCanvas").forEach(c=>c.remove());
+        status.textContent=g?"开启将向 Overpass 发送区域范围":"无地理坐标，无法叠加";
+        if(!g||!(roads||places))return;
+        status.textContent=places?"加载地图与思源黑体…":"加载当前地图数据…";
+        try{
+          const [data,fontOK]=await Promise.all([load(g),places?prepareExportFont().then(()=>true,()=>false):false]);
+          if(stale())return;
+          const k=1200/Math.max(g.w,g.h);
+          const layer=raster(data,g.w*k,g.h*k,[0,0,1,1],roads,places&&fontOK,style);
+          const parents=mode===2?map.querySelectorAll(".season .aiLayer"):[map];
+          for(const parent of parents){
+            const c=document.createElement("canvas");
+            c.className="osmCanvas";c.width=layer.width;c.height=layer.height;
+            c.getContext("2d").drawImage(layer,0,0);
+            c.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+            parent.insertBefore(c,parent.querySelector(".roiFrame")?.parentElement||null);
+          }
+          status.innerHTML='<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · 现况';
+          if(places&&fontOK)status.append(" · 思源黑体已加载");
+          if(places&&!fontOK){
+            status.append(" · 思源黑体加载失败，地标已隐藏 ");
+            const retry=document.createElement("button");
+            retry.type="button";retry.textContent="重试";retry.onclick=redraw;status.append(retry);
+          }
+          if((roads&&!data.lines.length)||(places&&!data.labels.length))status.append(" · 部分图层无数据");
+        }catch(e){if(!stale())status.textContent=e.message}
+      });
     };
-    status.textContent=g?"开启将向 Overpass 发送区域范围":"无地理坐标，无法叠加";
-    if(!g||!(roads||places))return;
-    status.textContent="加载当前地图数据…";
-    load(g).then(data=>{
-      if(!map.isConnected)return;
-      const k=1200/Math.max(g.w,g.h);
-      const layer=raster(data,g.w*k,g.h*k,[0,0,1,1],roads,places,"sans-serif");
-      const parents=mode===2?map.querySelectorAll(".season .aiLayer"):[map];
-      for(const parent of parents){
-        const c=document.createElement("canvas");
-        c.width=layer.width;c.height=layer.height;
-        c.getContext("2d").drawImage(layer,0,0);
-        c.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
-        parent.insertBefore(c,parent.querySelector(".roiFrame")?.parentElement||null);
-      }
-      status.innerHTML='<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · 现况';
-      if((roads&&!data.lines.length)||(places&&!data.labels.length))status.append(" · 部分图层无数据");
-    }).catch(e=>status.textContent=e.message);
+    redraw();
   }
   function snapshot(){
     const road=$("outRoad").checked,poi=$("outPoi").checked,g=grid();
+    const values=sliders($("outStyles")).map(input=>Number(input.value));
     let layer;
     return {
       enabled:road||poi,
@@ -121,11 +180,11 @@ const studioOSM = (() => {
         if(!g)throw Error("无地理坐标");
         if(!layer){
           const data=await load(g);
-          layer=raster(data,w,h,crop,road,poi,"StudioHan");
+          layer=raster(data,w,h,crop,road,poi,values);
         }
         ctx.drawImage(layer,x,y,w,h);
       }
     };
   }
-  return {mount,snapshot,options:()=>'<div>OpenStreetMap · 现况 '+controls("out")+'<small> 开启会向 Overpass 发送区域范围</small></div>'};
+  return {mount,change,applyPreset,snapshot,options:()=>'<div>OpenStreetMap · 现况 '+controls("out")+'<small> 开启会向 Overpass 发送区域范围</small></div>'};
 })();
