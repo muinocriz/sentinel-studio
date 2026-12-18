@@ -165,7 +165,7 @@ function paint() {
       : Math.round(zoom * 100) + "%";
   const visible=mode===1?a:mode===2?quarters():[now];
   const enhanced=visible.flatMap(i=>AI.layers(i));
-  if(enhanced.length) $('chip').textContent+=' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合'):'';
+  $('chip').dataset.ai=enhanced.length?' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合'):'';
   $('chip').textContent+=$('chip').dataset.ai;
   fit();
 }

@@ -60,7 +60,7 @@ function imageViewport(el,layer,north,info,enabled=()=>true){
     if(!enabled() || e.target!==el) return;
     const arrows={ArrowLeft:[-24,0],ArrowRight:[24,0],ArrowUp:[0,-24],ArrowDown:[0,24]};
     if(e.key==='Home') reset();
-    else if(['+','=','-'].includes(e.key)) scale(e.key==='-'?.8:1.25);
+    else if(['+','=','-'].includes(e.key)) scale(e.key==='-' ? 0.8 : 1.25);
     else if(e.key==='[' || e.key===']'){r+=(e.key==='['?-1:1)*Math.PI/12;render();}
     else if(e.shiftKey && arrows[e.key]){
       const [dx,dy]=arrows[e.key];x+=dx;y+=dy;render();
