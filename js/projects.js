@@ -105,6 +105,7 @@ function openDownloads(list, config) {
   if (
     current?.grid &&
     JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
+    (current.cloudMode || 'full') === config.cloudMode &&
     current.width === config.width
   ) {
     const combined = new Map(
@@ -214,7 +215,8 @@ async function localFrame(blob, f) {
     star: !!f.star,
     key: crypto.randomUUID(),
   };
-  for (let k of ["cloud", "shadow", "coverage"])
+  if (["catalog", "fast", "full"].includes(f.cloudMode)) frame.cloudMode = f.cloudMode;
+  for (let k of ["cloud", "shadow", "coverage", "catalogCloud"])
     if (Number.isFinite(f[k])) frame[k] = f[k];
   return frame;
 }

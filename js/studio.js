@@ -78,8 +78,12 @@ function draw() {
       ? stat("拍摄日期", date(now)) +
         stat("卫星", frames[now].id.slice(0, 3)) +
         stat("源图幅", frames[now].tiles) +
+        (frames[now].cloudMode === "catalog"
+          ? stat("图幅最大云量", Number.isFinite(frames[now].catalogCloud)
+              ? frames[now].catalogCloud.toFixed(1) + "%" : "未知")
+          : "") +
         stat(
-          "区域云 / 云影",
+          frames[now].cloudMode === "fast" ? "区域云 / 云影（快速）" : "区域云 / 云影",
           frames[now].cloud == null
             ? "未知"
             : frames[now].cloud.toFixed(1) +

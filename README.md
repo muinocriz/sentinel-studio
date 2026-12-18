@@ -23,3 +23,6 @@
 ## 维护
 
 [AI 开发入口](AGENTS.md) · [需求](docs/REQUIREMENTS.md) · [架构](docs/ARCHITECTURE.md) · [交互](docs/INTERACTIONS.md) · [部署](docs/PAGES.md) · [验收](docs/QA.md) · [进度](docs/ROADMAP.md) · [数据与依赖](docs/DATA.md) · [变更记录](CHANGELOG.md)
+
+
+取图默认快速估算区域云量。需要沿用旧项目的掩膜与云量口径时选原精度。只看影像可选仅图幅最大云量，此时不计算区域云量与云影。切换模式会分开缓存和建项，补帧时请保留当前模式。

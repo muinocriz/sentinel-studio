@@ -26,7 +26,7 @@ function fetchBlock(url, range, signal) {
         await r.body?.cancel();
         throw Error("无法分段读取 HTTP " + r.status);
       }
-      return { buf: await r.arrayBuffer(), contentRange: r.headers.get("Content-Range") };
+      return { buf: await r.arrayBuffer(), contentType: r.headers.get("Content-Type"), contentRange: r.headers.get("Content-Range") };
   });
 }
 
@@ -80,7 +80,7 @@ async function windowData(asset, bounds, spacing, signal) {
   if (url.protocol !== "https:" || !url.hostname.endsWith(".amazonaws.com"))
     throw Error("不支持的影像地址");
   async function request({ headers }) {
-    const { buf, contentRange } = await fetchBlock(url, headers.Range, signal);
+    const { buf, contentRange, contentType } = await fetchBlock(url, headers.Range, signal);
     const start = Number(headers.Range.match(/\d+/)[0]);
     return {
       ok: true,
@@ -88,7 +88,7 @@ async function windowData(asset, bounds, spacing, signal) {
       getData: () => buf,
       getHeader: key => key.toLowerCase() === "content-range"
         ? contentRange || `bytes ${start}-${start + buf.byteLength - 1}/${asset["file:size"] || "*"}`
-        : null,
+        : key.toLowerCase() === "content-type" ? contentType || "application/octet-stream" : null,
     };
   }
   // BlockedSource.groupBlocks coalesces contiguous 256 KiB blocks per read.
@@ -178,8 +178,8 @@ async function renderFrame(row, g, width, signal, mode) {
       ];
     const [rgb, scl] = await Promise.all([
       windowData(it.assets.visual, bounds, step, signal),
-      it.assets.scl
-        ? windowData(it.assets.scl, bounds, step, signal).catch(e => {
+      mode !== "catalog" && it.assets.scl
+        ? windowData(it.assets.scl, bounds, mode === "fast" ? Math.max(step, 100) : step, signal).catch(e => {
             signal.throwIfAborted();
             return null;
           })
@@ -236,6 +236,9 @@ async function renderFrame(row, g, width, signal, mode) {
       .map((t) => t.properties["s2:product_uri"].split("_")[5])
       .join(" + "),
     coverage,
+    cloudMode: mode,
+    catalogCloud: row.tiles.every(it => Number.isFinite(it.properties["eo:cloud_cover"]))
+      ? row.cloud : null,
     cloud: unknown ? null : (cloud * 100) / valid,
     shadow: unknown ? null : (shadow * 100) / valid,
     w,

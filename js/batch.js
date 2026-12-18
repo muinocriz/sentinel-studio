@@ -49,7 +49,9 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><div id="progress" class="info"></div><button hidden id="finish">打开成功帧</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><div id="progress" class="info"></div><button hidden id="finish">打开成功帧</button>';
+  if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
+    $("cloudMode").value = current.cloudMode || "full";
   $("all").onclick = () => {
     let a = [...document.querySelectorAll("#hits input")],
       on = a.some((e) => !e.checked);
@@ -72,7 +74,7 @@ async function downloadRows() {
     return;
   }
   const ctrl = (queue = new AbortController()),
-    config = { ...draft, width: +$("width").value },
+    config = { ...draft, width: +$("width").value, cloudMode: $("cloudMode").value },
     list = [],
     errors = [],
     progress = $("progress");
@@ -85,6 +87,7 @@ async function downloadRows() {
   let cursor = 0;
   async function take(row) {
     const key = JSON.stringify([
+      ...(config.cloudMode === 'full' ? [] : [config.cloudMode]),
       config.grid,
       config.width,
       row.tiles.map((t) => t.id),
@@ -94,6 +97,7 @@ async function downloadRows() {
     try {
       let frame =
         (current?.width === config.width &&
+          (current.cloudMode || 'full') === config.cloudMode &&
           JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
           frames.find((f) => f.id === row.id)) ||
         memory.get(key) ||
@@ -102,7 +106,7 @@ async function downloadRows() {
       if (!frame) {
         for (let retry = 0; retry < 2; retry++) {
           try {
-            frame = await mosaic(row, config.grid, config.width, ctrl.signal);
+            frame = await mosaic(row, config.grid, config.width, ctrl.signal, config.cloudMode);
             break;
           } catch (e) {
             if (retry || ctrl.signal.aborted || e.message.includes("覆盖"))
