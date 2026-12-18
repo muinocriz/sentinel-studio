@@ -68,8 +68,8 @@ async function markedHD(img,notice){
   return writer.finish();
 }
 function hdBudget(roi){
-  const w=roi.w/10,h=roi.h/10;
-  const width=roi.outputW??w*4,height=roi.outputH??h*4;
+  const w=Math.ceil(roi.w/10),h=Math.ceil(roi.h/10);
+  const width=Math.round(roi.w/2.5),height=Math.round(roi.h/2.5);
   const blocks=Math.ceil(w/96)*Math.ceil(h/96);
   const raw=(w+32)*(h+32*Math.ceil(h/384))*8;
   const buffers=(w+32)*(Math.min(h,384)+32)*16+w*h*4+width*Math.min(height,384)*4;
@@ -77,6 +77,8 @@ function hdBudget(roi){
 }
 async function inferHD(f,roi,run,signal,status){
   const {w,h,width,height,blocks}=hdBudget(roi);
+  if(width>HD_LIMIT||height>HD_LIMIT||width<4||height<4)
+    throw Error('输出尺寸超出支持范围');
   const sources=await sourceItems(f,current.grid,signal);
   const writer=hdPNG(width,height),original=hdSurface(w,h);
   const tile=hdSurface(384,384),strip=hdSurface(width,Math.min(height,384));

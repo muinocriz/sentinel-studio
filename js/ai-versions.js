@@ -88,7 +88,7 @@ const AI = (() => {
     ai.alt=kind(v);native.alt='原生 10 m';
     ai.style.width='100%';
     wrap.style.cssText='position:relative;line-height:0;margin-top:10px';
-    native.style.cssText='width:100%;position:absolute;inset:0;image-rendering:pixelated';
+    native.style.cssText='width:100%;height:100%;position:absolute;inset:0;image-rendering:pixelated';
     slide.type='range';slide.style.width='100%';slide.setAttribute('aria-label','原图比例');
     slide.oninput=()=>native.style.clipPath='inset(0 '+(100-slide.value)+'% 0 0)';
     slide.oninput();
@@ -131,7 +131,7 @@ const AI = (() => {
       if(group.items.filter(v=>!v.full).length>1) select.add(new Option('全部局部叠加','locals'));
       for(const v of [...group.items].reverse()){
         const r=v.roi;
-        select.add(new Option(kind(v)+' · '+new Date(v.time).toLocaleString()+' · '+r.l+', '+r.t+' · '+v.hash.slice(0,8),v.id));
+        select.add(new Option(kind(v)+' · '+new Date(v.time).toLocaleString()+' · '+r.w/2.5+' × '+r.h/2.5+' · '+r.l+', '+r.t+' · '+v.hash.slice(0,8),v.id));
       }
       select.value=group.selected;
       preview();
@@ -182,7 +182,7 @@ const AI = (() => {
     const original=await canvasBlob(native);
     const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
     const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,native:original,
-      full:roi.w===g.w && roi.h===g.h,name:f.id+'-AI-'+roi.l+'-'+roi.t+'-'+hash.slice(0,12)};
+      full:roi.w===g.w && roi.h===g.h,name:f.id+'-AI-'+roi.l+'-'+roi.t+'-'+roi.w/2.5+'x'+roi.h/2.5+'-'+hash.slice(0,12)};
     await selectResult(f,v,out,status);
   }
   return {restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};

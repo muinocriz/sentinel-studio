@@ -656,9 +656,9 @@
       }
     }
     #hdOptions{border:0;margin:0;padding:0;min-width:0}
-    #hdMap{position:relative;width:fit-content;max-width:100%;margin:auto;overflow:hidden;touch-action:none;cursor:crosshair;user-select:none}
+    #hdMap{position:relative;width:fit-content;max-width:100%;margin:10px auto;isolation:isolate;touch-action:none;cursor:crosshair;user-select:none}
     #hdImage{display:block;max-height:32dvh;max-width:100%;width:auto;height:auto}
-    #hdRect{position:absolute;outline:2px solid #aaff90;outline-offset:-2px;box-shadow:0 0 0 100vmax #00151080;cursor:grab}
+    #hdRect{position:absolute;outline:2px solid #aaff90;outline-offset:-2px;cursor:grab}
     #hdMap:active #hdRect{cursor:grabbing}
     #hdGeo,#hdOptions details{margin:9px 0;font-size:13px}
     #hdOptions summary{cursor:pointer;color:var(--g)}
@@ -701,7 +701,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     [data-theme=dark] :is(.stage,.season,.aiThumb){background:#090909}
     [data-theme=dark] :is(.chip,.labels b,.season b,.tools button){background:#171717dc;color:#fff}
     [data-theme=dark] dialog::backdrop{background:#0009}
-    [data-theme=dark] #hdRect{outline-color:var(--g);box-shadow:0 0 0 100vmax #0008}
+    [data-theme=dark] #hdRect{outline-color:var(--g)}
     [data-theme=dark] .logo rect{fill:#303134}
     [data-theme=dark] .logo path:first-of-type{fill:var(--g)}
     .aiLayer{position:absolute;inset:0;pointer-events:none}
@@ -716,6 +716,22 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     #aiCompare img{max-width:100%}
     #aiRemove{color:#c64c44;margin-top:8px}
     [data-theme=dark] #aiRemove{color:#ffa698}
+    #hdShade{position:absolute;inset:0;background:#0007;pointer-events:none}
+    #hdRect [data-edge][hidden]{display:none}
+    #hdRect [data-edge]{position:absolute;width:16px;height:16px;transform:translate(-50%,-50%);display:grid;place-items:center}
+    #hdRect [data-edge]::before{content:"";width:8px;height:8px;background:white;border:1px solid #233749;border-radius:3px;box-shadow:0 1px 3px #0006}
+    #hdRect [data-edge]:hover::before{background:var(--g)}
+    #hdOptions .row{gap:10px}
+    #hdOptions label{margin:6px 0}
+    #hdOptions select{padding:6px;width:100%}
+    #hdLock{align-self:flex-end;margin-bottom:6px;font-size:13px}
+    .hdSizes{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:6px 0;font-size:13px}
+    .hdSizes input{margin:0;min-width:0;padding:6px}
+    #hdWarning:not(:empty){color:#bb4328;margin-top:8px;font-weight:bold}
+    [data-theme=dark] #hdWarning:not(:empty){color:#ffae95}
+    dialog:has(#hdOptions){width:min(540px,95%);padding:16px 20px}
+    dialog:has(#hdOptions) footer{position:sticky;bottom:-16px;background:Canvas;padding:10px 0;margin-top:8px;z-index:2}
+    @media(pointer:coarse){#hdRect [data-edge]{width:22px;height:22px}}
   </style>
   <header>
     <svg class="logo" viewBox="0 0 36 36">
@@ -734,7 +750,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
     <div class="headerTools">
-      <span class="version" title="当前加载的工作台版本">v0.31.0</span>
+      <span class="version" title="当前加载的工作台版本">v0.32.0</span>
       <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
       <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
     </div>
@@ -870,6 +886,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
   <script src="./js/projects.js"></script>
   <script src="./js/spectral.js"></script>
   <script src="./js/hd-raster.js"></script>
+  <script src="./js/hd-region.js"></script>
   <script src="./js/hd.js"></script>
   <script src="./js/cdse.js"></script>
   <script>
