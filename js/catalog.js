@@ -79,18 +79,38 @@ function gridFor(i, [x, y, u, v]) {
     ],
   };
 }
+// Preserve existing numeric city IDs in older projects.
+const CUSTOM_AREA = -1;
+function areaPreset(config) {
+  const place = places[config.city];
+  if (!place) return CUSTOM_AREA;
+  // Old versions retained the last preset even after the centre was edited.
+  if (config.method === 0 && config.values &&
+      (config.values[0] !== place[1] || config.values[1] !== place[2])) return CUSTOM_AREA;
+  if (config.method !== 0 && config.grid) {
+    const g = config.grid;
+    const [x,y] = proj4("EPSG:4326", zoneCRS(g.epsg), place.slice(1));
+    if (Math.hypot(x-g.l-g.w/2, y-g.t+g.h/2)>20) return CUSTOM_AREA;
+  }
+  return config.city;
+}
 function area() {
   modal(
     "查询历史影像",
-    `<div class="row"><label>城市中心<select id="city">${places.map((p, i) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${draft.from}"></label><label>结束日期<input type="date" id="to" value="${draft.to}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
+    `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${places.map((p, i) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${draft.from}"></label><label>结束日期<input type="date" id="to" value="${draft.to}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
     "查询目录",
     search,
   );
   $("dlg").classList.add("wide");
   setupCDSE();
-  $("city").value = draft.city;
+  $("city").value = areaPreset(draft);
   $("method").selectedIndex = draft.method;
   $("city").onchange = () => {
+    resetPick();
+    if (+$("city").value === CUSTOM_AREA) {
+      invalidate();
+      return;
+    }
     $("method").selectedIndex = 0;
     coords();
   };
@@ -98,11 +118,19 @@ function area() {
     let g;
     try {
       g = currentGrid();
-    } catch {}
+    } catch (error) {
+      $("method").selectedIndex = +$("xy").dataset.method;
+      $("dims").textContent = error.message;
+      return;
+    }
     coords(g);
   };
   $("dlg").oninput = (ev) => {
-    if (ev.target.closest("#xy")) preserved = null;
+    if (ev.target.closest("#xy")) {
+      preserved = null;
+      $("city").value = CUSTOM_AREA;
+      resetPick();
+    }
     if (!ev.target.closest("#hits,#batch")) invalidate();
   };
   coords(null, draft.values);
@@ -113,6 +141,13 @@ function area() {
   invalidate();
 }
 $("dlg").addEventListener("close", () => {
+  if ($("city") && $("xy")) {
+    try {
+      const grid = currentGrid();
+      draft = { ...draft, city: +$("city").value, method: +$("xy").dataset.method,
+        values: [...$("xy").querySelectorAll("input")].map(e=>e.valueAsNumber), grid };
+    } catch { /* Keep the last valid area while a field is incomplete. */ }
+  }
   searchAbort?.abort();
   $("dlg").classList.remove("wide");
   $("dlg").oninput = null;
@@ -142,9 +177,9 @@ function invalidate() {
 function coords(g, values) {
   preserved = g;
   const i = $("method").selectedIndex,
-    p = places[$("city").selectedIndex],
+    p = places[+$("city").value],
     a = i ? "左上" : "中心";
-  let pos = values || [p[1], p[2], 30, 40];
+  let pos = values || (p ? [p[1], p[2], 30, 40] : draft.values);
   if (g) {
     let inv = proj4("EPSG:4326", zoneCRS(g.epsg));
     pos =

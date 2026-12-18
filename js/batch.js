@@ -30,7 +30,11 @@ function showFrames(list, config) {
   now = mode = filter = 0;
   zoom = 1;
   $("scrub").max = list.length - 1;
-  const title = config.title || places[config.city][0] + "附近 · 自定义";
+  const city = areaPreset(config);
+  const staleTitle = config.grid && city === CUSTOM_AREA &&
+    config.title === places[config.city]?.[0] + "附近 · 自定义";
+  const title = (!staleTitle && config.title) ||
+    (city === CUSTOM_AREA ? "自定义区域" : places[city][0] + "附近 · 自定义");
   document.querySelector("h1").textContent = title;
   document.querySelector("h1 + small").textContent = config.grid
     ? config.grid.w / 1000 + " × " + config.grid.h / 1000 + " km"

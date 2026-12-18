@@ -43,6 +43,7 @@ function mapInit() {
       Math.min(point.lat, latlng.lat),
     ];
     resetPick();
+    $("city").value = CUSTOM_AREA;
     $("method").selectedIndex = 2;
     coords(null, values);
     $("mapNote").textContent = "坐标已回填，请检查取景范围。";

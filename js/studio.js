@@ -257,6 +257,7 @@ const places = [
   ["武汉", 114.305, 30.593],
   ["深圳", 114.057, 22.543],
   ["成都", 104.066, 30.572],
+  ["大同", 113.3, 40.0833],
 ];
 document.onkeydown = (e) => {
   if (!$("dlg").open && e.ctrlKey && e.key.toLowerCase() === "z") {

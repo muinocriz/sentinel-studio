@@ -249,7 +249,7 @@ async function importFiles(input) {
     if (
       c?.grid &&
       Number.isInteger(c.city) &&
-      places[c.city] &&
+      (c.city === CUSTOM_AREA || places[c.city]) &&
       [0, 1, 2].includes(c.method) &&
       Array.isArray(c.values) &&
       c.values.length === 4 &&
