@@ -1,3 +1,23 @@
+let exportFontPromise;
+function prepareExportFont() {
+  const status = $("fontState");
+  if (!exportFontPromise) {
+    const file = "Variable/WOFF2/TTF/Subset/SourceHanSansCN-VF.ttf.woff2";
+    const urls = ["https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-sans@2.005R/", "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/"];
+    const face = new FontFace("StudioHan", urls.map(base => 'url("'+base+file+'")').join(", "), {weight:"100 900"});
+    exportFontPromise = face.load().then(font => document.fonts.add(font)).catch(err => {
+      exportFontPromise = null;
+      throw err;
+    });
+  }
+  if (status) status.textContent = "正在加载思源黑体…";
+  return exportFontPromise.then(() => {
+    if(status) status.textContent = "思源黑体已加载 · 中英数";
+  }, () => {
+    if(status) status.textContent = "思源黑体加载失败，请联网重试";
+    throw Error("无法加载思源黑体，请检查网络后重试");
+  });
+}
 const seasons = ["春", "夏", "秋", "冬"];
 let design = {};
 function pair() {
@@ -97,13 +117,16 @@ function artwork() {
   canvas.height = h;
   const ctx = canvas.getContext("2d"),
     unit = Math.min(w, h) / 1080;
+  const dark = $("paper").value === "dark", paper = dark ? "#121212" : "#ffffff", ink = dark ? "#ffffff" : "#121212";
+  const ready = prepareExportFont();
   return {
-    canvas,
+    ink, canvas,
     async render(indices) {
-      ctx.fillStyle = "#102521";
+      await ready;
+      ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
-      function label(text, x, y, size, max, color = "#fff") {
-        ctx.font = "600 " + Math.round(unit * size) + "px Arial, sans-serif";
+      function label(text, x, y, size, max, color = ink) {
+        ctx.font = "600 " + Math.round(unit * size) + "px StudioHan";
         ctx.fillStyle = color;
         ctx.fillText(text, x, y, max);
       }
@@ -118,7 +141,7 @@ function artwork() {
       for (const [k, i] of indices.entries()) {
         const x = (k % cols) * cw,
           y = Math.floor(k / cols) * ch + top;
-        ctx.fillStyle = "#203d36";
+        ctx.fillStyle = paper;
         ctx.fillRect(x + 2, y + 2, cw - 4, ch - 4);
         if (i === undefined) {
           label(
@@ -137,7 +160,7 @@ function artwork() {
         const left=x+(cw-iw)/2, topEdge=y+(ch-ih)/2;
         ctx.drawImage(img,left,topEdge,iw,ih);
         await AI.overlay(ctx,i,left,topEdge,iw,ih);
-        ctx.fillStyle = "#081d1bce";
+        ctx.fillStyle = paper + "e6";
         ctx.fillRect(
           x + 15 * unit,
           y + 15 * unit,
@@ -169,7 +192,7 @@ function artwork() {
         h - 17 * unit,
         22,
         w - 48 * unit,
-        "#bde3d3",
+        ink,
       );
       return canvas;
     },
@@ -183,7 +206,7 @@ async function output() {
   if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option></select></label></div><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}完整保留取景范围。图文包包含 PNG 和 Markdown。</small>`,
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option></select></label></div><small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}完整保留取景范围。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
       try {
@@ -252,5 +275,5 @@ async function output() {
   await preview();
 }
 function sizes() {
-  return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="720x960">3:4 小图</option></select></label>';
+  return '<label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="720x960">3:4 小图</option></select></label>';
 }

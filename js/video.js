@@ -16,7 +16,7 @@ function videoDialog() {
     "延时视频 · " + selected.length + " 张",
     '<label>标题<input id="headline" maxlength="80"></label><div class="row">' +
       sizes() +
-      '<label>每秒图片数<input id="speed" type="number" min="1" max="15" value="4"></label></div><div class="row"><label>首帧延长（秒）<input id="lead" type="number" min="0" max="10" value="0"></label><label>末帧延长（秒）<input id="tail" type="number" min="0" max="10" value="1"></label></div><label>导出<select id="container"><option>MP4 · H.264</option><option>WebM · VP9</option><option>JPEG 序列 ZIP</option></select></label><div class="note" id="estimate"></div><p id="encoding">按拍摄时间等时播放，观测间隔可能不同。关闭将取消。</p>',
+      '<label>每秒图片数<input id="speed" type="number" min="1" max="15" value="4"></label></div><div class="row"><label>首帧延长（秒）<input id="lead" type="number" min="0" max="10" value="0"></label><label>末帧延长（秒）<input id="tail" type="number" min="0" max="10" value="1"></label></div><label>导出<select id="container"><option>MP4 · H.264</option><option>WebM · VP9</option><option>JPEG 序列 ZIP</option></select></label><small id="fontState" role="status"></small><div class="note" id="estimate"></div><p id="encoding">按拍摄时间等时播放，观测间隔可能不同。关闭将取消。</p>',
     "生成并下载",
     async () => {
       const msg = $("encoding"),
@@ -34,7 +34,7 @@ function videoDialog() {
           ![lead, tail].every((v) => Number.isFinite(v) && v >= 0 && v <= 10)
         )
           throw Error("请检查速度与延长时长");
-        const { canvas, render } = artwork(),
+        const { canvas, render, ink } = artwork(),
           format = $("container").selectedIndex,
           entries = {};
         let source,
@@ -67,7 +67,7 @@ function videoDialog() {
           const w = canvas.width,
             h = canvas.height,
             c = canvas.getContext("2d");
-          c.fillStyle = "#81deb4";
+          c.fillStyle = ink;
           c.fillRect(0, h - 6, (w * (j + 1)) / selected.length, 6);
           if (format === 2) {
             const buf = new Uint8Array(
@@ -118,6 +118,7 @@ function videoDialog() {
       }
     },
   );
+  prepareExportFont().catch(() => {});
   function opts() {
     return {
       rate: $("speed").valueAsNumber,

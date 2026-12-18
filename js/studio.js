@@ -182,7 +182,9 @@ function fit() {
 }
 window.onresize = fit;
 function slide(x) {
-  cut = +x;
+  cut = x = Math.min(100, Math.max(0, Math.round(+x)));
+  if ($("wipeNumber")) $("wipeNumber").value = x;
+  document.querySelector("#map .compare").value = x;
   $("edge").style.left = x + "%";
   $("left").style.clipPath = "inset(0 " + (100 - x) + "% 0 0)";
 }

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.40.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.41.0**，基准提交 [e3ce93c](https://github.com/muinocriz/sentinel-studio/commit/e3ce93c76e3994ac11a586446207baffe28694bb)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.41.0
+
+双图卷帘支持 0–100 数字输入，图片和视频共用白色或 Android 黑背景，按需加载思源黑体并提示状态。
 
 ## 已提交的里程碑
 
