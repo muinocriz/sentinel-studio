@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.52.0**，基准提交 [ec991eb](https://github.com/muinocriz/sentinel-studio/commit/ec991eb4931e1c0c3365011a56c9a2ad54bb5f64)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.53.0**，基准提交 [8bc1a6f](https://github.com/muinocriz/sentinel-studio/commit/8bc1a6ff42c4fa119b6307e1e0a2225489fb4ce0)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.53.0 高清单边上限提高至 16384 px
+
+整帧与局部共用上限，超过 8192 px 提醒风险并允许继续。
 
 ## 0.52.0
 

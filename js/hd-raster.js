@@ -1,6 +1,6 @@
 // Store PNG as a sequence of IDAT chunks from one zlib stream.
 // Only the current stripe needs a canvas, with no second rendering on download.
-const HD_LIMIT=8192;
+const HD_LIMIT=16384;
 const hdCRC=Uint32Array.from({length:256},(_,i)=>{
   for(let j=0;j<8;j++) i=(i>>>1)^((i&1)?0xedb88320:0);
   return i;

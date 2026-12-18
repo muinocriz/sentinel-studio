@@ -86,7 +86,10 @@ function bindHDRegion(g,photo,crop=null){
     const mib=bytes=>(bytes/1048576).toFixed(1);
     $('hdPlan').textContent=iw+' × '+ih+' → '+width+' × '+height+' px · '+blocks+' 个推理块。四波段未压缩约 '+mib(raw)+' MiB，实际下载随分块变化。主要工作缓冲约 '+mib(buffers)+' MiB，另需模型、压缩及预览内存。'+
       (width*height>=8294400?'大图耗时较长，完整解码另需约 '+mib(width*height*4)+' MiB。':'');
-    warning(width>maxW||height>maxH?'选区超出上限，请缩小范围，输出每边最多 8192 px。':'');
+    warning(width>maxW||height>maxH?'选区超出上限，请缩小范围，输出每边最多 '+HD_LIMIT+' px。':'');
+    const large=Math.max(width,height)>8192;
+    if(!invalid && large) $('hdWarning').textContent='输出单边超过 8192 px，处理可能较慢或因内存不足中断。可缩小选区或继续。';
+    $('ok').textContent=invalid?'请调整范围':large?'继续高清推理':'开始高清推理';
   }
   function resize(a,b,anchorX=x+w/2,anchorY=y+h/2){
     a=Math.round(a);b=Math.round(b);
