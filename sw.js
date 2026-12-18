@@ -1,7 +1,7 @@
 // Cache only this project's application files. Do not intercept imagery, tokens or maps.
 const root = self.registration.scope,
   prefix = "sentinel-studio:" + root,
-  cacheName = prefix + "0.17.0";
+  cacheName = prefix + "0.18.0";
 const paths = [
   "index.html",
   "vendor/leaflet.js",
@@ -12,6 +12,7 @@ const paths = [
   "vendor/mediabunny.js",
   ...[
     "catalog",
+    "cdse",
     "map",
     "studio",
     "tiles",

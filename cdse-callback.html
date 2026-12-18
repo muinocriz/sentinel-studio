@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>CDSE 授权回调</title>
+<p>正在返回影像工坊。若未自动关闭，请关闭本页并重新连接。</p>
+<script>
+const params=new URLSearchParams(location.search);
+history.replaceState(null,'',location.pathname);
+if(window.opener){
+  window.opener.postMessage({kind:'cdse',state:params.get('state'),code:params.get('code')},location.origin);
+  window.close();
+}
+</script></html>
