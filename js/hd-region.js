@@ -36,7 +36,7 @@ const hdRegionForm=`
   <div role="alert" id="hdWarning"></div>`;
 
 let lastHDRegion;
-function bindHDRegion(g,photo){
+function bindHDRegion(g,photo,crop=null){
   const W=g.w/2.5,H=g.h/2.5;
   const maxW=Math.min(W,HD_LIMIT),maxH=Math.min(H,HD_LIMIT);
   const map=$('hdMap'),rect=$('hdRect'),preset=$('hdPreset'),ratio=$('hdRatio');
@@ -45,6 +45,14 @@ function bindHDRegion(g,photo){
   const old=lastHDRegion?.gridKey===gridKey?lastHDRegion:null;
   let w=old?.w??Math.min(1536,maxW),h=old?.h??Math.min(1536,maxH);
   let x=old?.x??(W-w)/2,y=old?.y??(H-h)/2;
+  if(crop){
+    // Round outwards so every exported pixel is covered by the native window.
+    const [left,top,width,height]=crop;
+    x=Math.floor(left*W/4)*4;
+    y=Math.floor(top*H/4)*4;
+    w=Math.min(W-x,Math.max(4,Math.ceil((left+width)*W)-x));
+    h=Math.min(H-y,Math.max(4,Math.ceil((top+height)*H)-y));
+  }
   let aspect=0,invalid=false,drag=null;
   const full=()=>$('hdArea').selectedIndex===1;
   $('hdImage').src=photo;
@@ -61,7 +69,7 @@ function bindHDRegion(g,photo){
   function render(){
     x=clamp(Math.round(x/4),0,Math.floor((W-w)/4))*4;
     y=clamp(Math.round(y/4),0,Math.floor((H-h)/4))*4;
-    lastHDRegion={gridKey,x,y,w,h};
+    if(!crop) lastHDRegion={gridKey,x,y,w,h};
     $('hdAxes').hidden=full();
     preset.disabled=full();
     $('hdCustomRatio').hidden=ratio.value!=='custom';
@@ -78,7 +86,7 @@ function bindHDRegion(g,photo){
     const mib=bytes=>(bytes/1048576).toFixed(1);
     $('hdPlan').textContent=iw+' × '+ih+' → '+width+' × '+height+' px · '+blocks+' 个推理块。四波段未压缩约 '+mib(raw)+' MiB，实际下载随分块变化。主要工作缓冲约 '+mib(buffers)+' MiB，另需模型、压缩及预览内存。'+
       (width*height>=8294400?'大图耗时较长，完整解码另需约 '+mib(width*height*4)+' MiB。':'');
-    warning(width>maxW||height>maxH?'整帧超出上限，请使用局部，输出每边最多 8192 px。':'');
+    warning(width>maxW||height>maxH?'选区超出上限，请缩小范围，输出每边最多 8192 px。':'');
   }
   function resize(a,b,anchorX=x+w/2,anchorY=y+h/2){
     a=Math.round(a);b=Math.round(b);

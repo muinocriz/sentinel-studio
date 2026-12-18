@@ -250,9 +250,13 @@ const AI = (() => {
     options();
   }
   function key(roi,hash){return [hash,roi.l,roi.t,roi.w,roi.h].join(':');}
-  async function find(f,roi,hash){
+  async function find(f,roi,hash,allowCover=false){
     await ready;
-    return state.get(f)?.items.find(v=>v.id===key(roi,hash));
+    const items=state.get(f)?.items;
+    const exact=items?.find(v=>v.id===key(roi,hash));
+    if(exact || !allowCover) return exact;
+    return items?.find(({hash:model,roi:r})=>model===hash &&
+      r.l<=roi.l && r.t>=roi.t && r.l+r.w>=roi.l+roi.w && r.t-r.h<=roi.t-roi.h);
   }
   async function selectResult(f,v,out,status){
     const group=state.get(f);
@@ -260,19 +264,21 @@ const AI = (() => {
     const reused=group.items.includes(v);
     if(!reused) group.items.push(v);
     group.selected=v.id;
-    if(!v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
+    if(out && !v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
     const saved=persist(group);
-    if(out.isConnected && $('dlg').open) show(v,out,f);
-    if(frames[now]===f){mode=0;resetView();}
+    if(out?.isConnected && $('dlg').open) show(v,out,f);
+    if(out && frames[now]===f){mode=0;resetView();}
     draw();
-    status.textContent=(reused?'已复用相同结果':'增强完成')+((await saved)?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
+    const persisted=await saved;
+    if(!out) return persisted;
+    status.textContent=(reused?'已复用相同结果':'增强完成')+(persisted?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
   }
   async function save(f,g,roi,hash,blob,native,out,status){
     const original=await canvasBlob(native);
     const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
     const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,native:original,
       full:roi.w===g.w && roi.h===g.h};
-    await selectResult(f,v,out,status);
+    return selectResult(f,v,out,status);
   }
   return {restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
 })();
