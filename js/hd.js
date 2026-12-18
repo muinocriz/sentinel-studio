@@ -22,6 +22,17 @@ function hd(){
       ' MiB，实际流量随分块变化。'+(oversized?'整帧超过实验上限，请选局部。':'');
     $('ok').disabled=oversized||!width||!height||!navigator.gpu||!isSecureContext;
   }
+  let worker=null,hash=null;
+  function release(){
+    worker?.terminate();
+    worker=null;
+    hash=null;
+  }
+  function resetSession(){
+    release();
+    $('ok').textContent='加载并预检模型';
+    $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
+  }
   processingDialog('一键高清 · '+f.date,
     '<fieldset id="hdOptions"><label>范围<select id="hdArea"><option>局部</option><option>整帧</option></select></label>'+
     '<div id="hdAxes"><div tabindex="0" id="hdMap" aria-label="移动高清区域，用方向键微调，按住 Shift 加速"><img id="hdImage" draggable="false" alt="当前帧"><div id="hdRect"></div></div><small>点击定位或拖动选框，方向键微调</small></div>'+
@@ -31,32 +42,45 @@ function hd(){
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
-      const worker=new Worker(hdWorkerURL,{type:'module'});
+      worker ??= new Worker(hdWorkerURL,{type:'module'});
       const controls=$('hdOptions');
       controls.disabled=true;
       function run(data){
         return new Promise((resolve,reject)=>{
-          const abort=()=>{worker.terminate();reject(signal.reason);};
+          const abort=()=>{release();reject(signal.reason);};
           signal.throwIfAborted();
           signal.addEventListener('abort',abort,{once:true});
-          worker.onerror=()=>reject(Error('Worker 加载或设备运行失败'));
+          const failed=error=>{
+            signal.removeEventListener('abort',abort);
+            if(!signal.aborted) resetSession();
+            reject(error);
+          };
+          worker.onerror=()=>failed(Error('Worker 加载或设备运行失败，请重试'));
           worker.onmessage=e=>{
             if(e.data.progress){
               if(!signal.aborted) $('hdCache').textContent=e.data.progress;
               return;
             }
             signal.removeEventListener('abort',abort);
-            e.data.error?reject(Error(e.data.error)):resolve(e.data);
+            e.data.error?failed(Error(e.data.error)):resolve(e.data);
           };
-          worker.postMessage(data,data.init?[]:[data.buffer]);
+          try{worker.postMessage(data,data.init?[]:[data.buffer]);}catch(e){failed(e);}
         });
       }
       try{
-        status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
-        const quota=await navigator.storage?.estimate?.();
-        const {hash}=await run({init:true,file});
-        signal.throwIfAborted();
-        if(!confirm('模型 SHA-256 '+hash+'\n'+(quota?.quota?'站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB。':'')+'补取四波段并推理？')){status.textContent='已取消';return;}
+        if(!hash){
+          status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
+          const quota=await navigator.storage?.estimate?.().catch(()=>null);
+          ({hash}=await run({init:true,file}));
+          signal.throwIfAborted();
+          $('ok').textContent='补取四波段并推理';
+          $('hdCache').textContent='模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
+          $('hdCache').title='SHA-256 '+hash+(quota?.quota?' · 站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB':'');
+          if(!confirm('模型已就绪。补取当前选区的四波段并推理？')){
+            status.textContent='已暂停，可调整选区后直接推理';
+            return;
+          }
+        }
         const w=roi.w/10,h=roi.h/10,stride=w+32;
         status.textContent='读取原生四波段…';
         const bands=await readBands(f,{...roi,l:roi.l-160,t:roi.t+160,w:roi.w+320,h:roi.h+320},stride,h+32,['red','green','blue','nir'],signal);
@@ -102,7 +126,7 @@ function hd(){
         presentRaster(canvas,out,f.id+'-AI-'+roi.l+'-'+roi.t+'-'+hash.slice(0,12));
         wrap.append(canvas,native);out.prepend(wrap,slide);
         status.textContent='左原图 · 右 AI 推断 · 模型 '+hash.slice(0,12);
-      }finally{worker.terminate();controls.disabled=false;}
+      }finally{controls.disabled=false;}
     },'加载并预检模型');
   const map=$('hdMap'),rect=$('hdRect');
   $('hdImage').src=photos[now];
@@ -137,10 +161,13 @@ function hd(){
     if(delta){e.preventDefault();move(x+delta[0],y+delta[1]);}
   };
   $('hdArea').onchange=describe;
+  $('dlg').addEventListener('close',release,{once:true});
   $('hdModel').onchange=()=>{
-    $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
+    resetSession();
+    $('hdCache').removeAttribute('title');
+    $('processingStatus').textContent='';
+    $('derived').replaceChildren();
   };
-
   describe();
   if(!navigator.gpu||!isSecureContext) $('processingStatus').textContent='当前环境不支持安全上下文 WebGPU';
 }
