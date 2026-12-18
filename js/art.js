@@ -77,7 +77,7 @@ function selectionPanel() {
 }
 function imageAt(i) {
   const img = new Image();
-  img.src = photos[i];
+  img.src = displaySource(i);
   return img.decode().then(() => img);
 }
 function canvasBlob(c, type = "image/png") {

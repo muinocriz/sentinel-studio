@@ -9,6 +9,7 @@ let frames = photos.map((url, i) => ({
   current = null,
   queue;
 function showFrames(list, config) {
+  resetBalance();
   if (!list.length) return;
   stop();
   undoStack = [];

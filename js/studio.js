@@ -118,14 +118,14 @@ function draw() {
 }
 function paint() {
   let a = mode === 1 ? pair() : active(),
-    src = (i) => '<img alt="' + date(i) + '" src="' + photos[i] + '">',
+    src = (i) => '<img alt="' + date(i) + '" src="' + displaySource(i) + '">',
     img = src(now);
   if (mode === 1)
     img =
       a.length < 2
         ? '<div class="empty">至少需要两张入选影像</div>'
         : src(a.at(-1)) +
-          `<img id="left" src="${photos[a[0]]}" style="clip-path:inset(0 ${100 - cut}% 0 0)"><div class="labels"><b>${date(a[0])}</b><b>${date(a.at(-1))}</b></div><div class="divider" id="edge" style="left:${cut}%"><b>‹ ›</b></div><input class="compare" aria-label="卷帘分界" type="range" min="0" max="100" value="${cut}" oninput="slide(this.value)">`;
+          `<img id="left" src="${displaySource(a[0])}" style="clip-path:inset(0 ${100 - cut}% 0 0)"><div class="labels"><b>${date(a[0])}</b><b>${date(a.at(-1))}</b></div><div class="divider" id="edge" style="left:${cut}%"><b>‹ ›</b></div><input class="compare" aria-label="卷帘分界" type="range" min="0" max="100" value="${cut}" oninput="slide(this.value)">`;
   if (mode === 2)
     img =
       '<div class="quarters">' +
