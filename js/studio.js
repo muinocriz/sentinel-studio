@@ -125,6 +125,7 @@ function resetView(){
   zoom=1;
 }
 function paint() {
+  updateBalanceButton();
   $("view").classList.toggle("interactiveView",mode===0);
   $("compass").disabled=mode!==0;
   if(mode!==0) $("compass").firstElementChild.style.transform="";

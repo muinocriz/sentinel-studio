@@ -1,17 +1,25 @@
 // Session-only bitmaps keep archive and review data independent of display edits.
-let balanced=new Map(), showBalanced=false;
+const balanceResults = new Map();
 function displaySource(i){
-  return (mode!==2 && showBalanced && balanced.get(frames[i])) || photos[i];
+  const result = balanceResults.get(mode);
+  return (result?.enabled && result.images.get(frames[i])) || photos[i];
+}
+function updateBalanceButton(){
+  const result = balanceResults.get(mode);
+  $('balanceButton').textContent = '自动匀色 · ' + (!result ? '关闭' : result.enabled ? '已开启' : '原片');
+}
+function clearModeBalance(key){
+  const result = balanceResults.get(key);
+  result?.images.forEach(url=>URL.revokeObjectURL(url));
+  balanceResults.delete(key);
 }
 function resetBalance(){
-  balanced.forEach(url=>URL.revokeObjectURL(url));
-  balanced.clear();
-  showBalanced=false;
-  $('balanceButton').textContent='自动匀色 · 关闭';
+  for(const key of balanceResults.keys()) clearModeBalance(key);
+  updateBalanceButton();
 }
 function toggleBalance(){
-  showBalanced=!showBalanced;
-  $('balanceButton').textContent=showBalanced?'自动匀色 · 已开启':'自动匀色 · 原片';
+  const result = balanceResults.get(mode);
+  if(result) result.enabled = !result.enabled;
   closeDlg();
   draw();
 }
@@ -67,14 +75,18 @@ function matchLight(base,target,histogram,strength){
   target.ctx.putImageData(target.pixels,0,0);
 }
 function openBalance(){
-  const selected=active().filter(i=>hasSource(frames[i]));
+  if(mode===0) return say('请在双图对比、四季拼图或延时视频中使用自动匀色');
+  const scope=mode;
+  const selected=(scope===3 ? active() : layout())
+    .filter(i=>i!==undefined && hasSource(frames[i]));
+  const previous=balanceResults.get(scope);
   const options=selected.map(i=>'<option value="'+i+'" '+(i===now?'selected':'')+'>'+date(i)+' · #'+(i+1)+'</option>').join('');
   processingDialog('自动匀色',
     '<label>基准帧<select id="balanceRef">'+options+'</select></label>'+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
-    '<p>优先复用缓存，按需补取 '+selected.length+' 帧的 SCL，单通道最多修正 18 级。仅本次会话生效，四季拼图与 NDVI 保留原始数据。</p>'+
-    (balanced.size?'<button onclick="toggleBalance()">'+(showBalanced?'查看原片':'恢复匀色')+'</button> <button onclick="resetBalance();closeDlg();draw()">复位</button>':''),
+    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。按需补取 SCL，单通道最多修正 18 级。仅本次会话的当前模式生效。</p>'+
+    (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw()">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
       const histogram=$('balanceMethod').selectedIndex===1;
@@ -119,15 +131,17 @@ function openBalance(){
         signal.throwIfAborted();
         const failures=skipped.filter(Boolean);
         if(!next.size) throw Error(failures.join('，')||'无可用目标帧');
-        resetBalance(); balanced=next;
-        toggleBalance();
+        clearModeBalance(scope);
+        balanceResults.set(scope,{images:next,enabled:true});
+        closeDlg();
+        draw();
         say('已匹配 '+next.size+' 帧'+(failures.length?'，跳过 '+failures.join('，'):''));
       }finally{
-        if(next!==balanced) next.forEach(url=>URL.revokeObjectURL(url));
+        if(next!==balanceResults.get(scope)?.images) next.forEach(url=>URL.revokeObjectURL(url));
       }
     },'补取并应用');
   if(selected.length<2){
     $('ok').disabled=true;
-    $('processingStatus').textContent='至少需要两张入选的 AWS 取图帧';
+    $('processingStatus').textContent='当前画面至少需要两张可用的 AWS 取图帧';
   }
 }

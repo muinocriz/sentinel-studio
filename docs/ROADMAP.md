@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.50.0**，基准提交 [8539444](https://github.com/muinocriz/sentinel-studio/commit/85394448670ebc86ed3b10201f0b8aee8f95338f)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.51.0**，基准提交 [ec991eb](https://github.com/muinocriz/sentinel-studio/commit/ec991eb4931e1c0c3365011a56c9a2ad54bb5f64)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.51.0
+
+自动匀色按模式选片，双图仅当前两张，四季仅已选季节，延时使用全部入选帧。基准帧与处理范围一致，预览和导出按模式独立使用结果。待用户验收。
 
 ## 0.50.0
 
