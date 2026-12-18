@@ -14,39 +14,87 @@ function limitReads(limit) {
   };
 }
 const rangeSlot = limitReads(8);
+const tileThread = typeof document === "undefined";
+const workerURL = tileThread ? null : new URL("tile-worker.js", document.currentScript.src);
+
+function fetchBlock(url, range, signal) {
+  if (tileThread) return requestBlock(url.href, range);
+  return rangeSlot(async () => {
+      signal.throwIfAborted();
+      const r = await fetch(url, { headers: { Range: range }, signal });
+      if (r.status !== 206) {
+        await r.body?.cancel();
+        throw Error("无法分段读取 HTTP " + r.status);
+      }
+      return { buf: await r.arrayBuffer(), contentRange: r.headers.get("Content-Range") };
+  });
+}
+
+// Transfer buffers without copying. A failed worker startup falls back locally.
+function runTileWorker(row, g, width, signal, mode) {
+  return new Promise((resolve, reject) => {
+    let worker;
+    try {
+      worker = new Worker(workerURL);
+    } catch {
+      resolve(null);
+      return;
+    }
+    let done = false;
+    function finish(result, error) {
+      if (done) return;
+      done = true;
+      worker.terminate();
+      signal.removeEventListener("abort", cancel);
+      if (error) reject(error);
+      else resolve(result);
+    }
+    const cancel = () => finish(null, signal.reason);
+    signal.addEventListener("abort", cancel);
+    worker.onerror = () => finish(null);
+    worker.onmessageerror = () => finish(null);
+    worker.onmessage = async ({ data }) => {
+      if (done) return;
+      if (data.id === undefined) {
+        finish(data.frame, data.error && Error(data.error));
+        return;
+      }
+      const { id, url, range } = data;
+      try {
+        const block = await fetchBlock(url, range, signal);
+        if (!done) worker.postMessage({ id, ...block }, [block.buf]);
+      } catch (e) {
+        if (!done) worker.postMessage({ id, error: e.message });
+      }
+    };
+    try {
+      worker.postMessage({ row, g, width, mode });
+    } catch {
+      finish(null);
+    }
+  });
+}
 // Limit Range concurrency per COG, synthesize only the hidden range metadata from STAC file:size.
 async function windowData(asset, bounds, spacing, signal) {
   const url = new URL(asset.href);
   if (url.protocol !== "https:" || !url.hostname.endsWith(".amazonaws.com"))
     throw Error("不支持的影像地址");
-  function request({ headers }) {
-    return rangeSlot(async () => {
-      signal.throwIfAborted();
-      const r = await fetch(url, { headers, signal });
-      if (r.status !== 206) {
-        await r.body?.cancel();
-        throw Error("无法分段读取 HTTP " + r.status);
-      }
-      const buf = await r.arrayBuffer(),
-        start = Number(headers.Range.match(/\d+/)[0]);
-      return {
-        ok: true,
-        status: 206,
-        getData: () => buf,
-        getHeader: (key) =>
-          r.headers.get(key) ||
-          "bytes " +
-            start +
-            "-" +
-            (start + buf.byteLength - 1) +
-            "/" +
-            (asset["file:size"] || "*"),
-      };
-    });
+  async function request({ headers }) {
+    const { buf, contentRange } = await fetchBlock(url, headers.Range, signal);
+    const start = Number(headers.Range.match(/\d+/)[0]);
+    return {
+      ok: true,
+      status: 206,
+      getData: () => buf,
+      getHeader: key => key.toLowerCase() === "content-range"
+        ? contentRange || `bytes ${start}-${start + buf.byteLength - 1}/${asset["file:size"] || "*"}`
+        : null,
+    };
   }
+  // BlockedSource.groupBlocks coalesces contiguous 256 KiB blocks per read.
   const tif = await GeoTIFF.fromCustomClient(
     { request },
-    { blockSize: 65536 },
+    { blockSize: 262144, cacheSize: 32 },
     signal,
   );
   const base = await tif.getImage(),
@@ -76,23 +124,28 @@ async function windowData(asset, bounds, spacing, signal) {
     return data.subarray(i, i + im.getSamplesPerPixel());
   };
 }
-async function mosaic(row, g, width, parent) {
+async function mosaic(row, g, width, parent, mode = 'full') {
   const job = new AbortController();
   const stopJob = () => job.abort();
   parent.throwIfAborted();
   parent.addEventListener("abort", stopJob);
   try {
-    return await renderFrame(row, g, width, job.signal);
+    if (typeof Worker === "function" && typeof OffscreenCanvas === "function") {
+      const frame = await runTileWorker(row, g, width, job.signal, mode);
+      if (frame) return frame;
+    }
+    job.signal.throwIfAborted();
+    return await renderFrame(row, g, width, job.signal, mode);
   } finally {
     parent.removeEventListener("abort", stopJob);
     stopJob();
   }
 }
-async function renderFrame(row, g, width, signal) {
+async function renderFrame(row, g, width, signal, mode) {
   const step = Math.max(10, g.w / width, g.h / 2160),
     w = Math.round(g.w / step),
     h = Math.round(g.h / step);
-  const canvas = document.createElement("canvas");
+  const canvas = tileThread ? new OffscreenCanvas(w, h) : document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d"),
@@ -144,7 +197,7 @@ async function renderFrame(row, g, width, signal) {
     if (next < row.tiles.length) pending.push(start(row.tiles[next++]));
     if (!rgb) continue;
     for (let y = 0; y < h; y++) {
-      if (y % 128 === 0) {
+      if (!tileThread && y % 128 === 0) {
         await new Promise((r) => setTimeout(r, 0));
         signal.throwIfAborted();
       }
@@ -172,7 +225,9 @@ async function renderFrame(row, g, width, signal) {
   if (coverage < 98)
     throw Error("有效覆盖 " + coverage.toFixed(1) + "% 低于 98%");
   ctx.putImageData(img, 0, 0);
-  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.94));
+  const blob = tileThread
+    ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.94 })
+    : await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.94));
   if (!blob) throw Error("浏览器无法生成图像");
   return {
     id: row.id,

@@ -1,6 +1,6 @@
 # 架构决策记录
 
-静态入口 index.html。js 下 catalog 和 map 管取景与目录，tiles 和 batch 负责取图，review 管批量决策，studio 管预览，art 和 video 负责导出，projects 负责归档。以下为目标边界，当前栅格采样在主线程分段让出，Worker 待迁移。
+静态入口 index.html。js 下 catalog 和 map 管取景与目录，tiles 和 batch 负责取图，review 管批量决策，studio 管预览，art 和 video 负责导出，projects 负责归档。以下为目标边界，主线程统一调度 Range 并转移缓冲区，每个活动帧由独立 Worker 解码、拼接和编码。缺少 Worker 或离屏画布时回退到主线程分段处理。
 
 | 责任 | 输入 | 输出与失败语义 |
 |---|---|---|
