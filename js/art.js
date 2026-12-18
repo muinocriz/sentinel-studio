@@ -156,8 +156,11 @@ function canvasBlob(c, type = "image/png") {
 function layout() {
   return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
 }
-function artwork() {
-  const [w, h] = $("size").value.split("x").map(Number),
+function artwork(preview = false) {
+  const [width,height] = $("size").value.split("x").map(Number);
+  const scale = preview ? Math.min(1,1920/Math.max(width,height)) : 1;
+  const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale)),
+
     title = $("headline").value.trim(),
     vertical = $("split")?.value === "v";
   const canvas = document.createElement("canvas");
@@ -167,6 +170,8 @@ function artwork() {
     unit = Math.min(w, h) / 1080;
   const dark = $("paper").value === "dark", paper = dark ? "#121212" : "#ffffff", ink = dark ? "#ffffff" : "#121212";
   const crop = framing.box(), osm = studioOSM.snapshot();
+  if (!ctx) throw Error("无法创建导出画布，请选择较小画幅");
+  ctx.imageSmoothingQuality = "high";
   let ready;
   return {
     ink, canvas,
@@ -342,8 +347,9 @@ async function output() {
   async function preview() {
     const box = $("preview"),
       n = ++version;
+    updateEnhancedSize();
     Object.assign(design, {
-      size: $("size").value,
+      size: $("size").selectedOptions[0].dataset.auto ? "auto" : $("size").value,
       title: $("headline").value,
       caption: $("caption").value,
     });
@@ -355,8 +361,8 @@ async function output() {
       if ($("split")) $("split").parentElement.style.display = moving ? "none" : "";
       $("caption").parentElement.style.display = moving ? "none" : "";
       $("result").textContent = moving ? "关闭窗口可取消生成。" : hint;
-      const clip = moving && await prepareMotion(indices, () => n !== version);
-      const c = moving ? clip.canvas : await artwork().render(indices);
+      const clip = moving && await prepareMotion(indices, () => n !== version, true);
+      const c = moving ? clip.canvas : await artwork(true).render(indices);
       if (n !== version) return;
       if (moving) {
         let request;
@@ -395,6 +401,12 @@ async function prepareExportAI(indices) {
     const enhanced = selected.filter(i => AI.exportLayersFor(i,crop).length);
     status.textContent = `已应用 AI 超清 ${enhanced.length}/${selected.length} 张 · 含局部叠加`;
     if (enhanced.length) {
+      const size = $("size");
+      const option = new Option();
+      option.dataset.auto = "1";
+      size.add(option,0);
+      size.selectedIndex = 0;
+      updateEnhancedSize();
       const details = document.createElement("details");
       const summary = document.createElement("summary");
       summary.textContent = "查看超清影像日期";
@@ -407,6 +419,21 @@ async function prepareExportAI(indices) {
     status.textContent = error.message;
     return false;
   }
+}
+// Grid dimensions are metres. One output pixel per 5 m, even for video codecs.
+function updateEnhancedSize() {
+  const size = $("size"), option = size.options[0];
+  if (!option.dataset.auto) return;
+  const [, , sw, sh] = framing.box();
+  const grid = current.grid;
+  const moving = ["mp4","webm"].includes($("format")?.value);
+  const vertical = $("split")?.value === "v";
+  const cols = !moving && (mode === 2 || (mode === 1 && !vertical)) ? 2 : 1;
+  const rows = !moving && (mode === 2 || (mode === 1 && vertical)) ? 2 : 1;
+  const w = Math.max(1,Math.round(grid.w*sw/10))*2*cols;
+  const h = Math.max(1,Math.round(grid.h*sh/10))*2*rows;
+  option.value = w+"x"+h;
+  option.text = "超清 2 倍 · "+w+" × "+h;
 }
 function exportLayers(){
   return '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';

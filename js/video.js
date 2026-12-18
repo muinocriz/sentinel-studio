@@ -150,10 +150,10 @@ async function videoWriter(canvas, format, frameRate = 30, bitrate = 5000000) {
 }
 
 // Keep both full compositions fixed. Only the image rectangle is wiped.
-async function prepareWipe(indices) {
+async function prepareWipe(indices, preview) {
   const direction = $("direction").selectedIndex;
   const vertical = direction >= 2;
-  const layers = [artwork(), artwork()];
+  const layers = [artwork(preview), artwork(preview)];
   const specs = indices.map(() => ({pair: indices, vertical}));
   for (const [k,i] of indices.entries())
     await layers[k].render([i], specs[k]);
@@ -240,8 +240,8 @@ async function exportMotion(indices, stem, fmt) {
 }
 
 
-async function prepareMotion(indices, cancelled) {
-  if (indices.length === 2) return prepareWipe(indices);
+async function prepareMotion(indices, cancelled, preview = false) {
+  if (indices.length === 2) return prepareWipe(indices, preview);
   if (indices.length !== 4 || indices.includes(undefined))
     throw Error("请补齐四季后导出视频");
   const black = $("transition").value === "black";
@@ -249,7 +249,7 @@ async function prepareMotion(indices, cancelled) {
   const ordered = [...indices].sort((a,b) => date(a).localeCompare(date(b)));
   const sequence = { all: ordered };
   const scenes = [...ordered.map(i => [i]), indices];
-  const layers = scenes.map(() => artwork());
+  const layers = scenes.map(() => artwork(preview));
   for (const [k, scene] of scenes.entries()) {
     if (cancelled()) throw new DOMException("已取消", "AbortError");
     await layers[k].render(scene, null, sequence);
