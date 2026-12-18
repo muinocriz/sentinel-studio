@@ -29,7 +29,7 @@ function showFrames(list, config) {
   });
   AI.restore();
   now = mode = filter = 0;
-  zoom = 1;
+  resetView();
   $("scrub").max = list.length - 1;
   const city = areaPreset(config);
   const staleTitle = config.grid && city === CUSTOM_AREA &&

@@ -110,7 +110,7 @@ const AI = (() => {
   function manage(i){
     const group=state.get(frames[i]);
     if(!group?.items.length) return;
-    stop();mode=0;now=i;zoom=1;
+    stop();mode=0;now=i;resetView();
     modal('影像版本 · '+date(i),
       '<label>显示版本<select id="aiVersions"></select></label><div id="aiCompare"></div><button id="aiRemove">删除此版本</button><p>AI 结果仅保存在当前浏览器，不随项目 ZIP 迁移。重叠区域优先显示较新的结果。</p>',
       '应用并关闭',async()=>{
@@ -174,7 +174,7 @@ const AI = (() => {
     if(!v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
     const saved=persist(group);
     if(out.isConnected && $('dlg').open) show(v,out);
-    if(frames[now]===f){mode=0;zoom=1;}
+    if(frames[now]===f){mode=0;resetView();}
     draw();
     status.textContent=(reused?'已复用相同结果':'增强完成')+((await saved)?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
   }

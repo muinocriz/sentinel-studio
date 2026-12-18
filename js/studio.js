@@ -116,7 +116,18 @@ function draw() {
   $("play").innerText = timer ? "Ⅱ" : "▶";
   paint();
 }
+const mainView=imageViewport($("view"),()=>$("map"),$("compass"),(percent,angle)=>{
+  zoom=percent/100;
+  $("chip").textContent=percent+"% · "+angle+"°"+($("chip").dataset.ai || "");
+},()=>mode===0);
+function resetView(){
+  mainView.reset();
+  zoom=1;
+}
 function paint() {
+  $("view").classList.toggle("interactiveView",mode===0);
+  $("compass").disabled=mode!==0;
+  if(mode!==0) $("compass").firstElementChild.style.transform="";
   let a = mode === 1 ? pair() : active(),
     src = (i) => AI.source(i),
     img = src(now);
@@ -154,7 +165,8 @@ function paint() {
       : Math.round(zoom * 100) + "%";
   const visible=mode===1?a:mode===2?quarters():[now];
   const enhanced=visible.flatMap(i=>AI.layers(i));
-  if(enhanced.length) $('chip').textContent+=' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合');
+  if(enhanced.length) $('chip').textContent+=' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合'):'';
+  $('chip').textContent+=$('chip').dataset.ai;
   fit();
 }
 function fit() {
@@ -165,11 +177,7 @@ function fit() {
   let h = Math.min(v.clientHeight, v.clientWidth / ratio);
   m.style.height = h + "px";
   m.style.width = h * ratio + "px";
-  const focus=mode===0 && AI.layers(now).at(-1);
-  if(focus && !focus.full){
-    const [x,y,w,h]=focus.box;
-    m.style.transformOrigin=((x+w/2)*100)+'% '+((y+h/2)*100)+'%';
-  }
+  if(mode===0) return mainView.render();
   m.style.transform = "scale(" + zoom + ")";
 }
 window.onresize = fit;
@@ -179,6 +187,15 @@ function slide(x) {
   $("left").style.clipPath = "inset(0 " + (100 - x) + "% 0 0)";
 }
 function zoomBy(n) {
+  if(mode===0){
+    if(!n) return mainView.reset();
+    const focus=AI.layers(now).at(-1);
+    if(zoom===1 && n>0 && focus && !focus.full){
+      const [x,y,w,h]=focus.box;
+      return mainView.scale(1+n,{x:(x+w/2-.5)*$('map').offsetWidth,y:(y+h/2-.5)*$('map').offsetHeight});
+    }
+    return mainView.scale(n>0?1.25:.8);
+  }
   zoom = n ? Math.max(1, Math.min(3, zoom + n)) : 1;
   paint();
 }
@@ -189,7 +206,7 @@ function stop() {
 function change(i) {
   stop();
   mode = i;
-  zoom = 1;
+  resetView();
   if (i === 3 && off.has(now)) now = active()[0] ?? now;
   draw();
 }
