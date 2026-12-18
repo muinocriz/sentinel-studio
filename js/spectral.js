@@ -6,10 +6,19 @@ async function sourceItems(frame, grid, signal) {
     bbox: grid.bbox.join(','), limit: 100,
     datetime: new Date(start).toISOString() + '/' + new Date(start+86399999).toISOString()
   });
-  const response = await fetch(endpoint+'?'+q, {signal});
-  if (!response.ok) throw Error('无法补取目录 HTTP '+response.status);
-  const data = await response.json();
-  const row = group(data.features.filter(it => !ids || ids.includes(it.id)))
+  let next=endpoint+'?'+q;
+  const seen=new Set(), items=[];
+  while(next){
+    if(seen.has(next)||new URL(next).origin!==new URL(endpoint).origin)
+      throw Error('目录分页链接异常');
+    seen.add(next);
+    const response=await fetch(next,{signal});
+    if(!response.ok) throw Error('无法补取目录 HTTP '+response.status);
+    const data=await response.json();
+    items.push(...data.features.filter(it=>!ids||ids.includes(it.id)));
+    next=data.links?.find(l=>l.rel==='next')?.href;
+  }
+  const row = group(items)
     .find(r => r.id === frame.id);
   const names = row?.tiles.map(t=>t.properties['s2:product_uri'].split('_')[5]);
   if (!row || names.slice().sort().join() !== frame.tiles.split(' + ').sort().join()
@@ -22,9 +31,28 @@ function hasSource(f) {
   return current?.grid?.bbox && /^S2[A-Z]_MSIL2A_/.test(f.id);
 }
 
-async function readBands(frame, grid, w, h, keys, signal, spacing=10) {
+async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=null) {
+  sources ??= await sourceItems(frame,current.grid,signal);
+  // Limit decoded native windows while keeping output pixel centres on one grid.
+  if(grid.w*grid.h>1600000000 && (h>1||w>1)){
+    const vertical=(grid.h>=grid.w && h>1)||w===1;
+    const size=vertical?h:w, split=Math.floor(size/2);
+    const combined=keys.map(()=>new Float32Array(w*h));
+    for(const [offset,length] of [[0,split],[split,size-split]]){
+      const sub=vertical
+        ? {...grid,t:grid.t-offset*grid.h/h,h:length*grid.h/h}
+        : {...grid,l:grid.l+offset*grid.w/w,w:length*grid.w/w};
+      const width=vertical?w:length, height=vertical?length:h;
+      const part=await readBands(frame,sub,width,height,keys,signal,spacing,sources);
+      part.forEach((plane,c)=>{
+        for(let y=0;y<height;y++)
+          combined[c].set(plane.subarray(y*width,(y+1)*width),vertical?(y+offset)*w:y*w+offset);
+      });
+    }
+    return combined;
+  }
   const planes = keys.map(()=>new Float32Array(w*h).fill(NaN));
-  for (const it of await sourceItems(frame, current.grid, signal)) {
+  for (const it of sources) {
     const epsg = it.properties['proj:epsg'];
     if (!epsg) throw Error('缺少图幅坐标系');
     const project = epsg===grid.epsg ? p=>p : proj4(zoneCRS(grid.epsg),zoneCRS(epsg)).forward;
@@ -38,7 +66,7 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10) {
       const sample=await windowData(a,bounds,spacing,signal);
       return (x,y)=>{
         const dn=sample?.(x,y)?.[0];
-        if (!Number.isFinite(dn) || dn===(meta?.nodata??0)) return NaN;
+        if (!Number.isFinite(dn) || dn===Number(meta?.nodata??0)) return NaN;
         return key==='scl'?dn:dn*meta.scale+(meta.offset??0);
       };
     }));
@@ -107,7 +135,7 @@ function openNDVI(){
       }
       ctx.fillStyle='#163329'; ctx.font='14px sans-serif';
       ctx.fillText('−1',3,h+33); ctx.fillText('0',canvas.width/2-4,h+33);
-      ctx.fillText('+1',canvas.width-23,h+33); ctx.fillText('NDVI '+f.date,30,h+33);
+      ctx.fillText('+1',canvas.width-23,h+33); ctx.fillText('NDVI '+f.date,30,h+33,canvas.width/2-40);
       status.textContent='有效像元 '+(count*100/(w*h)).toFixed(1)+'%';
       presentRaster(canvas,out,f.id+'-NDVI');
     },'补取并计算');
