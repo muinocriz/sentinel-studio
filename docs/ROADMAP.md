@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.47.0**，基准提交 [0524e99](https://github.com/muinocriz/sentinel-studio/commit/0524e99a739375015dcf4c694e08097a05ab5863)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.48.0**，基准提交 [46be8a9](https://github.com/muinocriz/sentinel-studio/commit/46be8a9bc77fadb0fe6994afd3cfec5069ab41d3)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.48.0
+
+四季拼图支持 MP4 / WebM 预览、重播和导出。按实际日期播放四季单图，末秒固定春夏秋冬布局。支持交叉淡化和黑屏，缺季仅允许静态导出。待用户验收。
 
 ## 0.47.0
 

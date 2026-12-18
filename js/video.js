@@ -163,7 +163,8 @@ async function prepareWipe(indices) {
   const canvas = layers[0].canvas.cloneNode(false);
   const ctx = canvas.getContext("2d");
   const unit = Math.min(canvas.width,canvas.height)/1080;
-  function draw(t) {
+  function draw(frame) {
+    const t = frame / 89;
     const length = vertical ? h : w;
     const pos = length * (direction%2 ? 1-t : t);
     ctx.drawImage(layers[1].canvas,0,0);
@@ -201,7 +202,7 @@ async function prepareWipe(indices) {
   return {canvas,draw};
 }
 
-async function exportWipe(indices, stem, fmt) {
+async function exportMotion(indices, stem, fmt) {
   const dialog = $("dlg"), status = $("result");
   const ctl = new AbortController();
   const abort = () => ctl.abort();
@@ -210,16 +211,16 @@ async function exportWipe(indices, stem, fmt) {
   fields.forEach(e=>e.disabled=true);
   let writer;
   try {
-    status.textContent = "正在合成双图…";
-    const clip = await prepareWipe(indices);
+    status.textContent = "正在合成影像…";
+    const clip = await prepareMotion(indices, () => ctl.signal.aborted);
     ctl.signal.throwIfAborted();
     const session = await videoWriter(clip.canvas,fmt==="webm");
     writer = session.writer;
     await writer.start();
     for (let i=0;i<90;i++) {
       ctl.signal.throwIfAborted();
-      clip.draw(i/89);
-      status.textContent = "正在生成卷帘视频 " + (i+1) + " / 90";
+      clip.draw(i);
+      status.textContent = "正在生成视频 " + (i+1) + " / 90";
       await session.source.add(i/30,1/30);
     }
     await writer.finalize();
@@ -233,4 +234,38 @@ async function exportWipe(indices, stem, fmt) {
     dialog.removeEventListener("close",abort);
     fields.forEach(e=>e.disabled=false);
   }
+}
+
+
+async function prepareMotion(indices, cancelled) {
+  if (indices.length === 2) return prepareWipe(indices);
+  if (indices.length !== 4 || indices.includes(undefined))
+    throw Error("请补齐四季后导出视频");
+  const black = $("transition").value === "black";
+  // Sort a copy for playback. Grid positions always use spring through winter.
+  const ordered = [...indices].sort((a,b) => date(a).localeCompare(date(b)));
+  const sequence = { all: ordered };
+  const scenes = [...ordered.map(i => [i]), indices];
+  const layers = scenes.map(() => artwork());
+  for (const [k, scene] of scenes.entries()) {
+    if (cancelled()) throw new DOMException("已取消", "AbortError");
+    await layers[k].render(scene, null, sequence);
+  }
+  const canvas = layers[0].canvas.cloneNode(false);
+  const ctx = canvas.getContext("2d");
+  function draw(frame) {
+    const scene = Math.min(4, Math.floor(frame / 15));
+    const offset = frame % 15;
+    ctx.drawImage(layers[scene].canvas, 0, 0);
+    if (scene === 4) return;
+    if (black && offset >= 12) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(...sequence.area);
+    } else if (!black && offset >= 9) {
+      ctx.globalAlpha = (offset - 8) / 7;
+      ctx.drawImage(layers[scene + 1].canvas, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+  }
+  return {canvas, draw};
 }

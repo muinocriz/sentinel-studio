@@ -170,7 +170,7 @@ function artwork() {
   let ready;
   return {
     ink, canvas,
-    async render(indices, wipe) {
+    async render(indices, wipe, sequence) {
       await (ready ||= prepareExportFont());
       ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
@@ -179,16 +179,17 @@ function artwork() {
         ctx.fillStyle = color;
         ctx.fillText(text, x, y, max);
       }
-      const top = (title ? 96 : wipe ? 24 : 0) * unit,
+      const top = (title ? 96 : (wipe || sequence) ? 24 : 0) * unit,
         foot = ((osm.enabled ? 84 : 56) + (wipe ? 58 : 0)) * unit;
+      if (sequence) sequence.area = [24*unit, top, w-48*unit, h-top-foot];
       if (title) label(title, 30 * unit, 64 * unit, 44, w - 60 * unit);
       const cols =
         indices.length === 4 ? 2 : indices.length === 2 && !vertical ? 2 : 1;
       const rows = indices.length / cols,
-        cw = wipe ? w - 48 * unit : w / cols,
+        cw = (wipe || sequence ? w - 48 * unit : w) / cols,
         ch = (h - top - foot) / rows;
       for (const [k, i] of indices.entries()) {
-        const x = wipe ? 24 * unit : (k % cols) * cw,
+        const x = (wipe || sequence ? 24 * unit : 0) + (k % cols) * cw,
           y = Math.floor(k / cols) * ch + top;
         ctx.fillStyle = paper;
         ctx.fillRect(x + 2, y + 2, cw - 4, ch - 4);
@@ -227,7 +228,7 @@ function artwork() {
           55 * unit,
         );
         label(
-          (indices.length === 4 ? seasons[k] + "  " : "") + date(i),
+          (indices.length === 4 ? seasons[k] + "  " : sequence ? seasons[seasonIndex(i)] + "  " : "") + date(i),
           x + 30 * unit,
           y + 53 * unit,
           29,
@@ -240,6 +241,7 @@ function artwork() {
         indices.forEach((i,k) => label(names[k] + "  " + date(i),
           24*unit + k*w/2, h-foot+40*unit, 29, w/2-48*unit));
       }
+      if (sequence) indices = sequence.all;
       const years = [
         ...new Set(
           indices
@@ -271,15 +273,25 @@ async function output() {
   if (!indices.length || !indices.some((i) => i !== undefined))
     return say("请先选择足够的有效帧");
   if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
+  const seasonal = mode === 2;
+  const missing = seasonal && indices.includes(undefined);
+  const videoName = seasonal ? "四季" : "卷帘";
+  const videoOptions = mode === 1 || seasonal
+    ? ["mp4","webm"].map(fmt =>
+      `<option value="${fmt}" ${missing ? "disabled" : ""}>${videoName} ${fmt === "mp4" ? "MP4 · H.264" : "WebM · VP9"}</option>`).join("")
+    : "";
+  const motionControl = seasonal
+    ? '<label>转场<select id="transition"><option value="fade">淡入淡出 · 0.2 秒</option><option value="black">黑屏转场 · 0.1 秒</option></select></label>'
+    : '<label>卷帘方向<select id="direction"><option>从左到右</option><option>从右到左</option><option>从上到下</option><option>从下到上</option></select></label>';
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${mode === 1 ? '<option value="mp4">卷帘 MP4 · H.264</option><option value="webm">卷帘 WebM · VP9</option>' : ""}</select></label></div><div id="motion" hidden><label>卷帘方向<select id="direction"><option>从左到右</option><option>从右到左</option><option>从上到下</option><option>从下到上</option></select></label><button type="button" id="replay">重播</button> <small>3 秒 · 30 fps · 单程</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · 30 fps · ${seasonal ? "按日期各 0.5 秒，拼图 1 秒" : "单程"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐四季后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
       try {
         const stem = workExportStem(),
           fmt = $("format").value;
-        if (isMotion()) return exportWipe(indices, stem, fmt);
+        if (isMotion()) return exportMotion(indices, stem, fmt);
         const c = await artwork().render(indices);
         const png = await canvasBlob(
           c,
@@ -343,7 +355,7 @@ async function output() {
       if ($("split")) $("split").parentElement.style.display = moving ? "none" : "";
       $("caption").parentElement.style.display = moving ? "none" : "";
       $("result").textContent = moving ? "关闭窗口可取消生成。" : hint;
-      const clip = moving && await prepareWipe(indices);
+      const clip = moving && await prepareMotion(indices, () => n !== version);
       const c = moving ? clip.canvas : await artwork().render(indices);
       if (n !== version) return;
       if (moving) {
@@ -354,7 +366,7 @@ async function output() {
           function tick() {
             if (n !== version || !box.isConnected) return;
             const t = Math.min(1, (performance.now()-start)/3000);
-            clip.draw(t);
+            clip.draw(Math.min(89, Math.floor(t*90)));
             if (t < 1) request = requestAnimationFrame(tick);
           }
           tick();
