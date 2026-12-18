@@ -1,6 +1,6 @@
 # Sentinel Studio · 哨兵二号影像工坊
 
-**v0.46.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.47.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
 
@@ -38,7 +38,7 @@
 ## 保存和备份
 
 - 项目包保存展示帧、配置和选片信息。**AI 版本不随项目包迁移**，清理站点或换机前请另外下载。增强 PNG 无水印，命名如 `太原_20261120_112031.png`。多个版本可能使用相同文件名。
-- 单图、双图、四季拼图（支持逐季跨年）及图文包可从「导出作品」生成。视频支持 H.264 MP4、VP9 WebM 或 JPEG 序列，实际选项受浏览器编码能力限制。
+- 单图、双图、四季拼图（支持逐季跨年）及图文包可从「导出作品」生成。双图可选 3 秒四向卷帘视频（MP4 或 WebM）。延时视频支持 H.264 MP4、VP9 WebM 或 JPEG 序列，实际选项受浏览器编码能力限制。
 - CDSE 可使用官网手动下载并导入兼容图像。站内 PKCE 下载需要获准的公开客户端与跨域支持，保存的 SAFE ZIP 暂不能直接解析。
 - 目录、取图、底图和模型运行库分别可能访问 Earth Search、AWS、OpenStreetMap 和 jsDelivr。项目包在本地处理。应用缓存不保证所有网络功能可离线使用。
 

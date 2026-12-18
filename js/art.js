@@ -170,7 +170,7 @@ function artwork() {
   let ready;
   return {
     ink, canvas,
-    async render(indices) {
+    async render(indices, wipe) {
       await (ready ||= prepareExportFont());
       ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
@@ -179,16 +179,16 @@ function artwork() {
         ctx.fillStyle = color;
         ctx.fillText(text, x, y, max);
       }
-      const top = title ? 96 * unit : 0,
-        foot = (osm.enabled ? 84 : 56) * unit;
+      const top = (title ? 96 : wipe ? 24 : 0) * unit,
+        foot = ((osm.enabled ? 84 : 56) + (wipe ? 58 : 0)) * unit;
       if (title) label(title, 30 * unit, 64 * unit, 44, w - 60 * unit);
       const cols =
         indices.length === 4 ? 2 : indices.length === 2 && !vertical ? 2 : 1;
       const rows = indices.length / cols,
-        cw = w / cols,
+        cw = wipe ? w - 48 * unit : w / cols,
         ch = (h - top - foot) / rows;
       for (const [k, i] of indices.entries()) {
-        const x = (k % cols) * cw,
+        const x = wipe ? 24 * unit : (k % cols) * cw,
           y = Math.floor(k / cols) * ch + top;
         ctx.fillStyle = paper;
         ctx.fillRect(x + 2, y + 2, cw - 4, ch - 4);
@@ -215,6 +215,10 @@ function artwork() {
         await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih);
         await osm.draw(ctx,left,topEdge,iw*sw,ih*sh,crop);
         ctx.restore();
+        if (wipe) {
+          wipe.bounds = [left, topEdge, iw*sw, ih*sh];
+          continue;
+        }
         ctx.fillStyle = paper + "e6";
         ctx.fillRect(
           x + 15 * unit,
@@ -229,6 +233,12 @@ function artwork() {
           29,
           cw - 60 * unit,
         );
+      }
+      if (wipe) {
+        indices = wipe.pair;
+        const names = wipe.vertical ? ["上", "下"] : ["左", "右"];
+        indices.forEach((i,k) => label(names[k] + "  " + date(i),
+          24*unit + k*w/2, h-foot+40*unit, 29, w/2-48*unit));
       }
       const years = [
         ...new Set(
@@ -263,13 +273,14 @@ async function output() {
   if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option></select></label></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${mode === 1 ? '<option value="mp4">卷帘 MP4 · H.264</option><option value="webm">卷帘 WebM · VP9</option>' : ""}</select></label></div><div id="motion" hidden><label>卷帘方向<select id="direction"><option>从左到右</option><option>从右到左</option><option>从上到下</option><option>从下到上</option></select></label><button type="button" id="replay">重播</button> <small>3 秒 · 30 fps · 单程</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "缺季将保留空位。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
       try {
         const stem = workExportStem(),
-          c = await artwork().render(indices),
           fmt = $("format").value;
+        if (isMotion()) return exportWipe(indices, stem, fmt);
+        const c = await artwork().render(indices);
         const png = await canvasBlob(
           c,
           fmt === "JPG" ? "image/jpeg" : "image/png",
@@ -311,7 +322,11 @@ async function output() {
     [...$("size").options].some((o) => o.value === design.size)
   )
     $("size").value = design.size;
-  let version = 0;
+  const isMotion = () => ["mp4","webm"].includes($("format").value);
+  const hint = $("result").textContent;
+  let version = 0, animation;
+  $("replay").onclick = () => animation?.();
+  $("dlg").addEventListener("close", () => { version++; }, { once:true });
   async function preview() {
     const box = $("preview"),
       n = ++version;
@@ -322,7 +337,30 @@ async function output() {
     });
     scheduleSave();
     try {
-      const c = await artwork().render(indices);
+      const moving = isMotion();
+      animation = null;
+      $("motion").hidden = !moving;
+      if ($("split")) $("split").parentElement.style.display = moving ? "none" : "";
+      $("caption").parentElement.style.display = moving ? "none" : "";
+      $("result").textContent = moving ? "关闭窗口可取消生成。" : hint;
+      const clip = moving && await prepareWipe(indices);
+      const c = moving ? clip.canvas : await artwork().render(indices);
+      if (n !== version) return;
+      if (moving) {
+        let request;
+        animation = () => {
+          cancelAnimationFrame(request);
+          const start = performance.now();
+          function tick() {
+            if (n !== version || !box.isConnected) return;
+            const t = Math.min(1, (performance.now()-start)/3000);
+            clip.draw(t);
+            if (t < 1) request = requestAnimationFrame(tick);
+          }
+          tick();
+        };
+        animation();
+      }
       c.style = "max-height:32vh;max-width:100%";
       if (n === version) box.replaceChildren(c);
     } catch (e) {

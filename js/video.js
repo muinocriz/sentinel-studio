@@ -42,23 +42,7 @@ function videoDialog() {
           bytes = 0,
           clock = 0;
         if (format !== 2) {
-          const m = await encoderLib(),
-            codec = format ? "vp9" : "avc",
-            bitrate = 5000000;
-          if (
-            !(await m.canEncodeVideo(codec, {
-              width: canvas.width,
-              height: canvas.height,
-              bitrate,
-            }))
-          )
-            throw Error("浏览器不支持该编码，请尝试小图、WebM 或图片序列");
-          writer = new m.Output({
-            format: format ? new m.WebMOutputFormat() : new m.Mp4OutputFormat(),
-            target: new m.BufferTarget(),
-          });
-          source = new m.CanvasSource(canvas, { codec, bitrate });
-          writer.addVideoTrack(source, { frameRate: 30 });
+          ({writer, source} = await videoWriter(canvas, format));
           await writer.start();
         }
         for (const [j, i] of selected.entries()) {
@@ -142,4 +126,111 @@ function videoDialog() {
   }
   $("dlg").oninput = update;
   update();
+}
+
+async function videoWriter(canvas, format) {
+  const m = await encoderLib(),
+    codec = format ? "vp9" : "avc",
+    bitrate = 5000000;
+  if (
+    !(await m.canEncodeVideo(codec, {
+      width: canvas.width,
+      height: canvas.height,
+      bitrate,
+    }))
+  )
+    throw Error("浏览器不支持该编码，请尝试小图或切换编码格式");
+  const writer = new m.Output({
+    format: format ? new m.WebMOutputFormat() : new m.Mp4OutputFormat(),
+    target: new m.BufferTarget(),
+  });
+  const source = new m.CanvasSource(canvas, { codec, bitrate });
+  writer.addVideoTrack(source, { frameRate: 30 });
+  return {writer, source};
+}
+
+// Keep both full compositions fixed. Only the image rectangle is wiped.
+async function prepareWipe(indices) {
+  const direction = $("direction").selectedIndex;
+  const vertical = direction >= 2;
+  const layers = [artwork(), artwork()];
+  const specs = indices.map(() => ({pair: indices, vertical}));
+  for (const [k,i] of indices.entries())
+    await layers[k].render([i], specs[k]);
+  const [x,y,w,h] = specs[0].bounds;
+  if (specs[1].bounds.some((v,k) => Math.abs(v-specs[0].bounds[k]) > 1))
+    throw Error("两张影像画幅不一致，请选择相同画幅的影像");
+  const canvas = layers[0].canvas.cloneNode(false);
+  const ctx = canvas.getContext("2d");
+  const unit = Math.min(canvas.width,canvas.height)/1080;
+  function draw(t) {
+    const length = vertical ? h : w;
+    const pos = length * (direction%2 ? 1-t : t);
+    ctx.drawImage(layers[1].canvas,0,0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x,y,vertical ? w : pos,vertical ? pos : h);
+    ctx.clip();
+    ctx.drawImage(layers[0].canvas,0,0);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(x,y);
+    if (vertical) ctx.transform(0,1,1,0,0,0);
+    const cross = vertical ? w : h;
+    const radius = Math.min(22*unit,length/2,cross/2);
+    const line = Math.min(5*unit,length);
+    ctx.fillStyle = "#fff";
+    ctx.shadowBlur = 6*unit;
+    ctx.shadowColor = "#121212";
+    ctx.fillRect(Math.max(0,Math.min(length-line,pos-line/2)),0,line,cross);
+    ctx.translate(Math.max(radius,Math.min(length-radius,pos)),cross/2);
+    ctx.beginPath();
+    ctx.arc(0,0,radius,0,2*Math.PI);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.scale(direction%2 ? -radius : radius,radius);
+    ctx.beginPath();
+    ctx.moveTo(-0.25,-0.45);
+    ctx.lineTo(0.25,0);
+    ctx.lineTo(-0.25,0.45);
+    ctx.strokeStyle = "#121212";
+    ctx.lineWidth = 0.16;
+    ctx.stroke();
+    ctx.restore();
+  }
+  return {canvas,draw};
+}
+
+async function exportWipe(indices, stem, fmt) {
+  const dialog = $("dlg"), status = $("result");
+  const ctl = new AbortController();
+  const abort = () => ctl.abort();
+  dialog.addEventListener("close",abort);
+  const fields = [...dialog.querySelectorAll("select,input,textarea,.osmStyles button,#ok,#replay")].filter(e=>!e.disabled);
+  fields.forEach(e=>e.disabled=true);
+  let writer;
+  try {
+    status.textContent = "正在合成双图…";
+    const clip = await prepareWipe(indices);
+    ctl.signal.throwIfAborted();
+    const session = await videoWriter(clip.canvas,fmt==="webm");
+    writer = session.writer;
+    await writer.start();
+    for (let i=0;i<90;i++) {
+      ctl.signal.throwIfAborted();
+      clip.draw(i/89);
+      status.textContent = "正在生成卷帘视频 " + (i+1) + " / 90";
+      await session.source.add(i/30,1/30);
+    }
+    await writer.finalize();
+    ctl.signal.throwIfAborted();
+    download(new Blob([writer.target.buffer],{type:"video/"+fmt}),stem+"."+fmt);
+    status.textContent = "已请求浏览器下载。";
+  } catch (error) {
+    status.textContent = error.message;
+    if (writer) try { await writer.cancel(); } catch {}
+  } finally {
+    dialog.removeEventListener("close",abort);
+    fields.forEach(e=>e.disabled=false);
+  }
 }
