@@ -14,12 +14,18 @@ const AI = (() => {
     for(const blob of urls.keys()) release(blob);
     const session=state=new Map();
     const g=current?.grid;
-    if(!g) return;
+    if(!g){ ready=Promise.resolve(); return; }
     ready=Promise.all(frames.filter(f=>f.key && /^S2[A-Z]_MSIL2A_/.test(f.id)).map(async f=>{
       const key=JSON.stringify(['ai-v1',pid,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]);
       const group={key,items:[],selected:'original'};
       session.set(f,group);
-      const data=await restoreFrame(key);
+      let data;
+      try {
+        data=await db('cache',key);
+      } catch {
+        group.readFailed=true;
+        return;
+      }
       if(data?.version===1){
         group.items=data.items;
         group.selected=data.selected;
@@ -69,8 +75,21 @@ const AI = (() => {
     }).join('');
     return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
   }
-  async function overlay(ctx,i,x,y,w,h){
-    const versions=layers(i);
+  async function waitForExport(indices){
+    const session=state;
+    await ready;
+    if(session!==state) throw Error('项目已切换，请重新打开导出窗口');
+    const failed=indices.filter(i=>state.get(frames[i])?.readFailed);
+    if(failed.length) throw Error('AI 版本读取失败：'+failed.map(date).join('、')+'。请重新打开项目后重试。');
+  }
+  function exportLayersFor(i,[x,y,w,h]){
+    return layers(i).filter(({box:[l,t,r,b]}) =>
+      Math.min(x+w,l+r)-Math.max(x,l)>1e-10 &&
+      Math.min(y+h,t+b)-Math.max(y,t)>1e-10);
+  }
+  async function overlay(ctx,i,x,y,w,h,crop){
+    await waitForExport([i]);
+    const versions=exportLayersFor(i,crop);
     for(const v of versions){
       const img=new Image();
       img.src=url(v.blob);
@@ -264,6 +283,7 @@ const AI = (() => {
     const reused=group.items.includes(v);
     if(!reused) group.items.push(v);
     group.selected=v.id;
+    group.readFailed=false;
     if(out && !v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
     const saved=persist(group);
     if(out?.isConnected && $('dlg').open) show(v,out,f);
@@ -280,5 +300,5 @@ const AI = (() => {
       full:roi.w===g.w && roi.h===g.h};
     return selectResult(f,v,out,status);
   }
-  return {restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
+  return {waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
 })();

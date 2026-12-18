@@ -103,6 +103,7 @@ function videoDialog() {
       }
     },
   );
+  prepareExportAI(selected);
   prepareExportFont().catch(() => {});
   function opts() {
     return {

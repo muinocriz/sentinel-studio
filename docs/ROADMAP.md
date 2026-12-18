@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.48.0**，基准提交 [46be8a9](https://github.com/muinocriz/sentinel-studio/commit/46be8a9bc77fadb0fe6994afd3cfec5069ab41d3)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.49.0**，基准提交 [ddc4ffc](https://github.com/muinocriz/sentinel-studio/commit/ddc4ffc7ab85798a39955196e76e0e5becf0e274)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.49.0
+
+图片与视频作品在 AI 版本恢复后开放下载。窗口显示取景内实际启用的超清张数和可展开的日期。所选影像缓存读取失败时提示并阻止导出。待用户验收。
 
 ## 0.48.0
 

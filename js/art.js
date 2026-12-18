@@ -213,7 +213,7 @@ function artwork() {
         ctx.rect(left,topEdge,iw*sw,ih*sh);
         ctx.clip();
         ctx.drawImage(img,sx*img.width,sy*img.height,sw*img.width,sh*img.height,left,topEdge,iw*sw,ih*sh);
-        await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih);
+        await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih,crop);
         await osm.draw(ctx,left,topEdge,iw*sw,ih*sh,crop);
         ctx.restore();
         if (wipe) {
@@ -379,11 +379,37 @@ async function output() {
       if (n === version) box.textContent = e.message;
     }
   }
+  $("dlg").oninput = null;
+  if (!await prepareExportAI(indices)) return;
   $("dlg").oninput = preview;
   await preview();
 }
+async function prepareExportAI(indices) {
+  const button = $("ok"), status = $("exportAI");
+  const selected = indices.filter(i => i !== undefined);
+  button.disabled = true;
+  try {
+    await AI.waitForExport(selected);
+    if (!button.isConnected || !$("dlg").open) return false;
+    const crop = framing.box();
+    const enhanced = selected.filter(i => AI.exportLayersFor(i,crop).length);
+    status.textContent = `已应用 AI 超清 ${enhanced.length}/${selected.length} 张 · 含局部叠加`;
+    if (enhanced.length) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "查看超清影像日期";
+      details.append(summary, enhanced.map(date).join("、"));
+      status.append(details);
+    }
+    button.disabled = false;
+    return true;
+  } catch (error) {
+    status.textContent = error.message;
+    return false;
+  }
+}
 function exportLayers(){
-  return '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div>';
+  return '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
 }
 function sizes() {
   return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';
