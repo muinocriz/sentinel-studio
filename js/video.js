@@ -230,6 +230,7 @@ async function exportMotion(indices, stem, fmt) {
     await writer.finalize();
     ctl.signal.throwIfAborted();
     const receipt=download(new Blob([writer.target.buffer],{type:"video/"+fmt}),stem+"."+fmt);
+    commitOutputSettings();
     status.textContent = "视频生成完成";
     task.finish("3 秒 · "+clip.canvas.width+" × "+clip.canvas.height+" px · "+receipt,"再次下载");
   } catch (error) {

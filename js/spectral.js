@@ -21,8 +21,9 @@ async function sourceItems(frame, grid, signal) {
   const row = group(items)
     .find(r => r.id === frame.id);
   const names = row?.tiles.map(t=>t.properties['s2:product_uri'].split('_')[5]);
-  if (!row || names.slice().sort().join() !== frame.tiles.split(' + ').sort().join()
-      || (ids && ids.length !== names.length))
+  const expected=frame.tiles.split(' + ');
+  if (!row || (ids ? ids.length!==names.length || names.some(n=>!expected.includes(n)) ||
+      ids.some(id=>!row.tiles.some(t=>t.id===id)) : names.slice().sort().join()!==expected.sort().join()))
     throw Error('无法匹配原始过境及全部图幅，请重新检索取图');
   // Preserve the overlap priority of the source frame, even if STAC reordered it.
   if(ids) return row.tiles.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));

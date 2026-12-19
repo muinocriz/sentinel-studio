@@ -2,6 +2,16 @@
 let undoStack = [];
 function decide(indices, action) {
   if (!indices.length) return;
+  if(action==="trash" || action==="off"){
+    const locked=indices.filter(i=>frames[i].locked).length;
+    const uses=[["双图",pair()],["四季",quarters()],["延时",active()]]
+      .filter(([,a])=>a.some(i=>indices.includes(i))).map(([name])=>name);
+    if(locked || action==="trash"){
+      const message=(action==="trash"?"移入回收站":"排除")+" "+indices.length+" 张？"+
+        (locked?" 将解除 "+locked+" 张锁定。":"")+(uses.length?" 影响当前选片："+uses.join("、"):"");
+      if(!confirm(message)) return false;
+    }
+  }
   stop();
   undoStack.push(
     indices.map((i) => [i, off.has(i), frames[i].trash, frames[i].locked]),
@@ -27,6 +37,7 @@ function decide(indices, action) {
   }
   mode = 0;
   draw();
+  return true;
 }
 function undo() {
   const rows = undoStack.pop();
@@ -51,8 +62,9 @@ function review() {
         $("qn").textContent = "请至少勾选一张";
         return;
       }
-      decide(a, $("decision").value);
+      if(!decide(a, $("decision").value)) return;
       closeDlg();
+      say("已处理 "+a.length+" 张，可撤销");
     },
   );
   const picks = () => [...$("quality").querySelectorAll("input")];

@@ -258,6 +258,13 @@ async function localFrame(blob, f) {
     star: !!f.star,
     key: crypto.randomUUID(),
   };
+  if(f.itemIds!==undefined){
+    const a=f.itemIds;
+    if(!Array.isArray(a)||!a.length||a.length>1024||new Set(a).size!==a.length||
+      a.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_.:-]{1,256}$/.test(id)))
+      throw Error("原始图幅标识无效，请检查项目包");
+    frame.itemIds=a.slice();
+  }
   if (["catalog", "fast", "full"].includes(f.cloudMode)) frame.cloudMode = f.cloudMode;
   for (let k of ["cloud", "shadow", "coverage", "catalogCloud"])
     if (Number.isFinite(f[k])) frame[k] = f[k];
@@ -349,7 +356,7 @@ async function importFiles(input) {
   $("guides").checked = !!s.safe;
   if (config.grid) draft = config;
   draw();
-  return {title:config.title,count:list.length,saved:await persist()};
+  return {title:config.title,count:list.length,saved:await persist(),legacy:config.grid && list.some(f=>!f.itemIds)};
 }
 async function project() {
   modal(
@@ -372,6 +379,7 @@ async function project() {
         task.finish("");
         closeDlg();
         say(verb+"「"+result.title+"」 · "+result.count+" 张影像"+
+          (result.legacy?" · 旧包缺少图幅 ID，补取需重新匹配":"")+
           (result.saved===false?" · 自动保存失败，请导出项目":""));
       } else {
         msg.textContent="项目打包完成";

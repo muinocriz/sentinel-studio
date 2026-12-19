@@ -153,6 +153,11 @@ function canvasBlob(c, type = "image/png") {
     c.toBlob((v) => (v ? ok(v) : no(Error("画布导出失败"))), type, 0.95),
   );
 }
+function commitOutputSettings(){
+  Object.assign(design,{size:$("size").selectedOptions[0].dataset.auto?"auto":$("size").value,
+    title:$("headline").value,caption:$("caption").value});
+  scheduleSave();
+}
 function layout() {
   return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
 }
@@ -332,6 +337,7 @@ async function output() {
             stem + "-post.zip",
           );
         } else receipt=download(png, stem + "." + fmt.toLowerCase());
+        commitOutputSettings();
         task.finish("图片生成完成 · "+c.width+" × "+c.height+" px · "+receipt,"再次下载");
       } catch (e) {
         task.fail(e);
@@ -356,12 +362,6 @@ async function output() {
       n = ++version;
     updateVideoControls();
     updateEnhancedSize();
-    Object.assign(design, {
-      size: $("size").selectedOptions[0].dataset.auto ? "auto" : $("size").value,
-      title: $("headline").value,
-      caption: $("caption").value,
-    });
-    scheduleSave();
     try {
       const moving = isMotion();
       animation = null;

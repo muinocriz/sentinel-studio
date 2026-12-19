@@ -231,7 +231,7 @@ function star(i) {
 }
 function exclude() {
   stop();
-  decide([now], off.has(now) ? "keep" : "off");
+  if(!decide([now], off.has(now) ? "keep" : "off")) return;
   mode = 0;
   draw();
   say(off.has(now) ? "已从作品排除，原图仍保留" : "影像已恢复");
@@ -363,7 +363,7 @@ document.onkeydown = (e) => {
   if (e.key === "ArrowLeft") step(-1);
   if (e.key === "ArrowRight") step(1);
   if (e.key.toLowerCase() === "d") exclude();
-  if (e.key === "Delete") decide([now], "trash");
+  if (e.key === "Delete" && !e.repeat && decide([now], "trash")) say("已移入回收站，可撤销");
   if (e.key === " " && e.target.tagName !== "BUTTON") {
     e.preventDefault();
     star(now);
