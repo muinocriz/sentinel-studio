@@ -162,7 +162,9 @@ function layout() {
   return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
 }
 function artwork(preview = false) {
-  const skipAI=$("exportAI")?.dataset.original==="1";
+  const history=$("landExport")?.value==="history";
+  const commonStep=Number($("landExport")?.dataset.pitch);
+  const skipAI=history||$("exportAI")?.dataset.original==="1";
   const video = videoProfile();
   const [width,height] = video ? [video.width,video.height] : $("size").value.split("x").map(Number);
   const scale = preview ? Math.min(1,1920/Math.max(width,height)) : 1;
@@ -217,7 +219,17 @@ function artwork(preview = false) {
           continue;
         }
         progress("渲染影像 "+(k+1)+" / "+indices.length);
-        const img = await imageAt(i);
+        let img = await imageAt(i);
+        if(history&&current?.grid&&commonStep>0){
+          // Match the coarsest stored display frame without manufacturing detail.
+          const base=document.createElement("canvas");
+          base.width=Math.max(1,Math.round(current.grid.w/commonStep));
+          base.height=Math.max(1,Math.round(current.grid.h/commonStep));
+          const down=base.getContext("2d");
+          down.imageSmoothingQuality="high";
+          down.drawImage(img,0,0,base.width,base.height);
+          img=base;
+        }
         const [sx,sy,sw,sh]=crop;
         const ratio=Math.min((cw-4)/(img.width*sw),(ch-4)/(img.height*sh));
         const iw=img.width*ratio, ih=img.height*ratio;
@@ -265,11 +277,7 @@ function artwork(preview = false) {
         ),
       ];
       label(
-        indices.some((i) => frames[i]?.id.startsWith("LOC"))
-          ? "本地影像 · " + years.join(" / ")
-          : "Contains modified Copernicus Sentinel data (" +
-              years.join(", ") +
-              ")",
+        imageryCredit(indices.map(i=>frames[i]))+" ("+years.join(", ")+")",
         24 * unit,
         h - (osm.enabled ? 46 : 17) * unit,
         22,
@@ -412,13 +420,22 @@ async function output() {
 async function prepareExportAI(indices,onReady=()=>{}) {
   const button = $("ok"), status = $("exportAI");
   const selected = indices.filter(i => i !== undefined);
+  const land=$("landExport");
+  if(land&&selected.some(i=>isLand(frames[i]))&&current?.grid){
+    land.parentElement.hidden=false;
+    const grid=current.grid;
+    const pitch=selected.reduce((p,i)=>Math.max(p,grid.w/frames[i].w,grid.h/frames[i].h),30);
+    land.dataset.pitch=pitch;
+    land.options[0].textContent="历史一致性 · 约 "+pitch.toFixed(1)+" m 展示网格，关闭 AI";
+    land.onchange=()=>{updateEnhancedSize();outputBudget();};
+  }
   button.disabled = true;
   try {
     await AI.waitForExport(selected);
     if (!button.isConnected || !$("dlg").open) return false;
     const crop = framing.box();
     const enhanced = selected.filter(i => AI.exportLayersFor(i,crop).length);
-    status.textContent = `已应用 AI 超清 ${enhanced.length}/${selected.length} 张 · 含局部叠加`;
+    status.textContent = `可用 AI 超清 ${enhanced.length}/${selected.length} 张 · 含局部叠加`;
     if (enhanced.length) {
       const size = $("size");
       const option = new Option();
@@ -464,10 +481,14 @@ function updateEnhancedSize() {
   const vertical = $("split")?.value === "v";
   const cols = !moving && (mode === 2 || (mode === 1 && !vertical)) ? 2 : 1;
   const rows = !moving && (mode === 2 || (mode === 1 && vertical)) ? 2 : 1;
-  const w = Math.max(1,Math.round(grid.w*sw/10))*2*cols;
-  const h = Math.max(1,Math.round(grid.h*sh/10))*2*rows;
+  const land=$("landExport");
+  const mixed=!!land?.dataset.pitch;
+  const history=mixed&&land.value==="history";
+  const pitch=mixed?(history?Number(land.dataset.pitch):10):5;
+  const w=Math.max(1,Math.round(grid.w*sw/(pitch*2)))*2*cols;
+  const h=Math.max(1,Math.round(grid.h*sh/(pitch*2)))*2*rows;
   option.value = w+"x"+h;
-  option.text = "超清 2 倍 · "+w+" × "+h;
+  option.text = (mixed?(history?"统一网格 · ":"10 m 画幅 · "):"超清 2 倍 · ")+w+" × "+h;
 }
 function videoProfile() {
   const timelapse = $("container");
@@ -517,7 +538,7 @@ function exportLayers(){
   return '<div id="videoOptions" hidden><div class="row"><label>视频画幅<select id="videoRatio">'+ratios+
     '<option value="0.75">3:4</option><option value="0.5625">9:16</option><option value="1.7777777778">16:9</option><option value="2.35">2.35:1</option><option value="1.3333333333">4:3</option><option value="1">1:1</option></select></label>'+
     '<label>视频分辨率<select id="videoTier"><option>1080P</option><option selected>2K · 1440P</option><option>4K · 2160P</option></select></label></div><small id="videoSpecs"></small></div>'+
-    '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
+    '<label hidden>跨年代输出<select id="landExport"><option value="history">历史一致性</option><option value="visual">视觉高清 · 使用已选 AI 版本</option></select><small>历史模式按最粗展示帧统一采样，保留匀色。视觉模式未增强区域保留展示帧。视频画幅独立设置。</small></label><div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
 }
 function sizes() {
   return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';

@@ -45,7 +45,7 @@ function showFrames(list, config) {
   document.querySelector(".navhint").textContent =
     list[0].date + " — " + list.at(-1).date;
   document.querySelector("aside:last-child .info").textContent =
-    "Contains modified Copernicus Sentinel data · " +
+    imageryCredit(list)+" · " +
     list[0].date.slice(0, 4) +
     "–" +
     list.at(-1).date.slice(0, 4);

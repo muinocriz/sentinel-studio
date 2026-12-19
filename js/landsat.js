@@ -75,3 +75,10 @@ async function landPixels(it,bounds,step,signal,mode){
   const scl=(x,y)=>[landClass(bands[3]?.(x,y)?.[0])];
   return {rgb,scl:mode==='catalog'?null:scl};
 }
+function imageryCredit(list){
+  const sources=[];
+  if(list.some(f=>f?.id?.startsWith('S2')))sources.push('Contains modified Copernicus Sentinel data');
+  if(list.some(isLand))sources.push('Landsat · USGS');
+  if(list.some(f=>f?.id?.startsWith('LOC')))sources.push('本地影像');
+  return sources.join(' / ')||'影像';
+}
