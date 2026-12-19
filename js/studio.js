@@ -59,10 +59,7 @@ function draw() {
   $("modes").innerHTML = buttons(modes, mode, "change");
   $("count").textContent = active().length + "/" + ids.length;
   $("cards").innerHTML =
-    ids
-      .filter((i) =>
-        filter === 2 ? off.has(i) : !frames[i].trash && (!filter || fav.has(i)),
-      )
+    visibleFrames()
       .map(
         (i) =>
           `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})">${AI.thumbnail(i)}<div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
@@ -237,9 +234,15 @@ function exclude() {
   draw();
   say(off.has(now) ? "已从作品排除，原图仍保留" : "影像已恢复");
 }
+function visibleFrames(){
+  return ids.filter(i=>filter===2 ? off.has(i) : !frames[i].trash && (!filter || fav.has(i)));
+}
 function step(n) {
-  let a = mode === 3 ? active() : ids;
-  if (a.length) pick(a[(a.indexOf(now) + n + a.length) % a.length]);
+  const a=visibleFrames();
+  if(!a.length) return say("当前筛选没有影像");
+  stop();
+  const pos=a.indexOf(now);
+  pick(pos<0 ? (n>0?a[0]:a.at(-1)) : a[(pos+n+a.length)%a.length]);
 }
 function speed(n) {
   delay = n;
@@ -359,7 +362,7 @@ const places = {
 document.onkeydown = (e) => {
   if(e.defaultPrevented || e.isComposing || $("dlg").open ||
     e.target.isContentEditable || e.target.closest?.("input,select,textarea,[role=textbox]")) return;
-  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
     undo();
     return;
@@ -368,12 +371,12 @@ document.onkeydown = (e) => {
     $("dlg").open ||
     /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) ||
     e.ctrlKey ||
-    e.metaKey
+    e.metaKey || e.altKey
   )
     return;
   if (e.key === "ArrowLeft") step(-1);
   if (e.key === "ArrowRight") step(1);
-  if (e.key.toLowerCase() === "d") exclude();
+  if (!e.repeat && e.key.toLowerCase() === "d") exclude();
   if (e.key === "Delete" && !e.repeat && decide([now], "trash")) say("已移入回收站，可撤销");
   if (e.key === " " && e.target.tagName !== "BUTTON") {
     e.preventDefault();

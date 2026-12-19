@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.68.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.69.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.69.0 · 支持 macOS 撤销、筛选内切换和快捷键说明
+
+支持 macOS 撤销、筛选内切换和快捷键说明。方向键及前后按钮共用影像库可见列表，手动切换暂停播放。
 
 ## 0.68.0 · 导出资源预估，项目保存状态和输入框撤销保护
 
