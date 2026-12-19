@@ -2,6 +2,10 @@
 
 当前应用 **0.76.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
 
+## 离线工具 · Landsat RGBN ×3
+
+新增严格权重导入、归一化封装、ONNX 导出及 L5、L7 独立训练入口。未交付预训练权重。
+
 ## 0.76.0 · 区分历史一致性和视觉高清导出
 
 图像、动态对比、延时使用同一来源策略并按实际卫星署名。

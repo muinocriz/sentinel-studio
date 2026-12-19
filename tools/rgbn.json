@@ -1,0 +1,8 @@
+{
+  "factory": "residual_rgbn",
+  "kwargs": {},
+  "input_scale": [1, 1, 1, 1],
+  "input_bias": [0, 0, 0, 0],
+  "output_scale": [1, 1, 1, 1],
+  "output_bias": [0, 0, 0, 0]
+}
