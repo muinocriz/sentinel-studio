@@ -106,7 +106,7 @@ function processingDialog(title, form, action, label='开始处理') {
       const warning=!!report?.warning;
       status.classList.toggle("attention",warning);
       if(hd) $('done').textContent="完成并返回";
-      task.finish(report?.summary || status.textContent,hd?"继续超清":"重新计算",warning);
+      task.finish(report?.summary || status.textContent,report?.repeat || (hd?"继续超清":"重新计算"),warning);
     } catch(e) {
       status.textContent=e.message;
       task.fail(e);

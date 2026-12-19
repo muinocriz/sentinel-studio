@@ -9,7 +9,39 @@ function hd(){
   const crop=batch?framing.box():null;
   const region=crop && (crop[2]<1||crop[3]<1)?crop:null;
   const skipped=indices.length-targets.length;
-  let worker=null,hash=null;
+  let worker=null,hash=null,retry=null;
+  const unsaved=new Map();
+  function rescue(out){
+    if(!unsaved.size) return;
+    const files=[...unsaved.entries()];
+    const note=document.createElement('p');
+    note.textContent='以下结果仅在本次会话有效，请立即另存';
+    out.append(note);
+    for(const [frame,file] of files){
+      const button=document.createElement('button');
+      button.textContent=frame.date+' · 另存 PNG';
+      button.onclick=()=>note.textContent=download(file.blob,file.name);
+      out.append(button);
+    }
+    if(files.length<2) return;
+    const all=document.createElement('button');
+    all.textContent='打包另存全部临时 PNG';
+    all.onclick=async()=>{
+      all.disabled=true;
+      try{
+        if(files.reduce((n,[,f])=>n+f.blob.size,0)>256*1024**2) throw Error('超过 256 MiB，请逐张另存');
+        const entries={};
+        for(const [i,[,file]] of files.entries()){
+          if(!out.isConnected || !$('dlg').open) return;
+          entries[(i+1)+'-'+file.name]=new Uint8Array(await file.blob.arrayBuffer());
+        }
+        if(out.isConnected && $('dlg').open)
+          note.textContent=download(new Blob([fflate.zipSync(entries,{level:0})]),'AI-'+files[0][1].name.slice(0,-4)+'.zip');
+      }catch(err){note.textContent=err.message;}
+      finally{all.disabled=false;}
+    };
+    out.append(all);
+  }
   function release(){
     worker?.terminate();
     worker=null;
@@ -76,29 +108,39 @@ function hd(){
         }
         if(batch){
           let reused=0,created=0,temporary=0;
-          const failures=[];
-          for(const [i,frame] of targets.entries()){
+          const signature=JSON.stringify([roi,hash]);
+          const work=retry?.signature===signature ? retry.frames : targets;
+          const remaining=new Set(work), failures=[];
+          retry=null;
+          for(const [i,frame] of work.entries()){
             signal.throwIfAborted();
-            const label=(i+1)+'/'+targets.length+' · '+frame.date;
+            const label=(i+1)+'/'+work.length+' · '+frame.date;
             const progress={set textContent(value){status.textContent=label+' · '+value;}};
             progress.textContent='检查已有版本…';
             try{
               const prior=await AI.find(frame,roi,hash,true);
               signal.throwIfAborted();
+              let saved;
               if(prior){
-                if(!await AI.selectResult(frame,prior,null,status)) temporary++;
+                saved=await AI.selectResult(frame,prior,null,status);
                 reused++;
               }else{
-                if(!await generate(frame,progress,null)) temporary++;
+                saved=await generate(frame,progress,null);
                 created++;
               }
+              remaining.delete(frame);
+              if(!saved) unsaved.set(frame,AI.selectedFile(frame));
+              else unsaved.delete(frame);
             }catch(error){
               signal.throwIfAborted();
               failures.push(label+' '+error.message);
               if(!worker) break;
             }
           }
-          const pending=targets.length-created-reused-failures.length;
+          if(remaining.size) retry={signature,frames:[...remaining]};
+          temporary=unsaved.size;
+          rescue(out);
+          const pending=remaining.size-failures.length;
           status.textContent='新增 '+created+' 张 · 跳过并复用 '+reused+' 张'+
             (skipped?' · 缺少波段 '+skipped+' 张':'')+
             (temporary?' · '+temporary+' 张未写入本机，请及时另存':'')+
@@ -106,7 +148,7 @@ function hd(){
             (failures.length?' · 失败 '+failures.join('，'):'');
           if(!created && !reused) throw Error(status.textContent);
           const warning=!!(temporary||pending||skipped||failures.length);
-          return {warning,summary:(warning?'请核对结果':'批量超清完成')+' · '+status.textContent};
+          return {warning,repeat:retry?'重试失败及未处理项':'继续超清',summary:(warning?'请核对结果':'批量超清完成')+' · '+status.textContent};
         }
         const prior=await AI.find(f,roi,hash);
         signal.throwIfAborted();
@@ -117,6 +159,7 @@ function hd(){
   const area=bindHDRegion(g,photos[frames.indexOf(f)],region);
   $('dlg').addEventListener('close',release,{once:true});
   $('hdModel').onchange=()=>{
+    retry=null;
     resetSession();
     $('hdCache').removeAttribute('title');
     $('processingStatus').textContent='';

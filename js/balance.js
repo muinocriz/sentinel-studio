@@ -134,9 +134,14 @@ function openBalance(){
         if(!next.size) throw Error(failures.join('，')||'无可用目标帧');
         clearModeBalance(scope);
         balanceResults.set(scope,{images:next,enabled:true});
-        closeDlg();
         draw();
-        say('已应用匀色 · 已匹配 '+next.size+' 帧'+(failures.length?'，跳过 '+failures.join('，'):''));
+        const summary='已应用匀色 · 已匹配 '+next.size+' 帧';
+        if(failures.length){
+          status.textContent=summary+' · 跳过 '+failures.length+' 帧：'+failures.join('，');
+          return {summary:status.textContent,warning:true,repeat:'重新匀色'};
+        }
+        closeDlg();
+        say(summary);
       }finally{
         if(next!==balanceResults.get(scope)?.images) next.forEach(url=>URL.revokeObjectURL(url));
       }

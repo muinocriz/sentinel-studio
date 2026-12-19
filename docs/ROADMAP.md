@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.64.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.65.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.65.0 · 批量超清精准重试和临时结果另存，匀色保留失败摘要
+
+批量超清精准重试和临时结果另存，匀色保留失败摘要。同选区同模型仅重试失败和未处理帧，提供逐张和限额打包另存。
 
 ## 0.64.0 · 保护下载退出，显示停止进度，目录请求限时重试
 

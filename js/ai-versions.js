@@ -376,5 +376,10 @@ const AI = (() => {
       full:roi.w===g.w && roi.h===g.h};
     return selectResult(f,v,out,status);
   }
-  return {detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
+  function selectedFile(frame){
+    const group=state.get(frame);
+    const item=group?.items.find(v=>v.id===group.selected);
+    return item && {blob:item.blob,name:pngName(frame)};
+  }
+  return {selectedFile,detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
 })();
