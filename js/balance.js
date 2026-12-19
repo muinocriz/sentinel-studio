@@ -36,7 +36,7 @@ async function balanceInput(i, signal){
   canvas.width=w; canvas.height=h;
   const ctx=canvas.getContext('2d');
   ctx.drawImage(img,0,0);
-  return {mask,ctx,pixels:ctx.getImageData(0,0,w,h)};
+  return {mask,ctx,land:isLand(f),pixels:ctx.getImageData(0,0,w,h)};
 }
 function light(p,j){
   return Math.round(.2126*p[j]+.7152*p[j+1]+.0722*p[j+2]);
@@ -46,10 +46,14 @@ function matchLight(base,target,histogram,strength){
   const ref=[],src=[];
   for(let i=0;i<base.mask.length;i+=Math.max(1,Math.floor(base.mask.length/80000))){
     // Same clear ground class, close chromaticity and modest brightness change.
-    if(base.mask[i]!==target.mask[i] || ![4,5].includes(base.mask[i])) continue;
-    const j=i*4,x=light(a,j),y=light(b,j);
+    const x0=i%base.pixels.width,y0=Math.floor(i/base.pixels.width);
+    const k=Math.floor((y0+.5)*target.pixels.height/base.pixels.height)*target.pixels.width+
+      Math.floor((x0+.5)*target.pixels.width/base.pixels.width);
+    if(![4,5].includes(base.mask[i])||![4,5].includes(target.mask[k]))continue;
+    if(base.land===target.land&&base.mask[i]!==target.mask[k])continue;
+    const j=i*4,x=light(a,j),y=light(b,k*4);
     if(Math.min(x,y)<18 || Math.max(x,y)>238 || Math.abs(x-y)>40) continue;
-    if(Math.abs(a[j]/x-b[j]/y)+Math.abs(a[j+2]/x-b[j+2]/y)>.22) continue;
+    if(Math.abs(a[j]/x-b[k*4]/y)+Math.abs(a[j+2]/x-b[k*4+2]/y)>.22) continue;
     ref.push(x); src.push(y);
   }
   if(src.length<100) throw Error('稳定晴空样本不足');
@@ -86,7 +90,7 @@ function openBalance(){
     '<label>基准帧<select id="balanceRef">'+options+'</select></label>'+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
-    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。按需补取 SCL，单通道最多修正 18 级。仅本次会话的当前模式生效。</p>'+
+    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。按需补取云影掩膜，单通道最多修正 18 级。仅本次会话的当前模式生效。</p>'+
     (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw();say(\'已重置当前模式匀色\')">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
@@ -110,7 +114,7 @@ function openBalance(){
             const n=cursor++, i=targets[n], frame=frames[i];
             let target;
             try{
-              if(frame.w!==reference.w || frame.h!==reference.h) throw Error('尺寸不同');
+              
               target=await balanceInput(i,signal);
               signal.throwIfAborted();
               matchLight(base,target,histogram,strength);
@@ -148,6 +152,6 @@ function openBalance(){
     },'补取并应用');
   if(selected.length<2){
     $('ok').disabled=true;
-    $('processingStatus').textContent='当前画面至少需要两张可用的 AWS 取图帧';
+    $('processingStatus').textContent='当前画面至少需要两张可用的 原始取图帧';
   }
 }

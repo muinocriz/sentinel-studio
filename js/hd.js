@@ -2,10 +2,10 @@ const hdWorkerURL=new URL('hd-worker.js',document.currentScript.src);
 function hd(){
   const batch=mode===1||mode===2;
   const indices=[...new Set(layout())].filter(i=>frames[i]);
-  const targets=indices.filter(i=>hasSource(frames[i])).map(i=>frames[i]);
+  const targets=indices.filter(i=>hasSource(frames[i])&&!isLand(frames[i])).map(i=>frames[i]);
   const f=targets[0], g=current?.grid;
   if(!indices.length) return say('请先选好要处理的影像');
-  if(!f) return say('所选影像缺少 AWS 原始波段');
+  if(!f) return say('所选影像暂不支持高清');
   const crop=batch?framing.box():null;
   const region=crop && (crop[2]<1||crop[3]<1)?crop:null;
   const skipped=indices.length-targets.length;

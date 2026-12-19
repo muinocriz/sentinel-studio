@@ -6,20 +6,21 @@ async function sourceItems(frame, grid, signal) {
     bbox: grid.bbox.join(','), limit: 100,
     datetime: new Date(start).toISOString() + '/' + new Date(start+86399999).toISOString()
   });
-  let next=endpoint+'?'+q;
+  const catalog=isLand(frame)?landsatCatalog:endpoint;
+  let next=catalog+'?'+q;
   const seen=new Set(), items=[];
   while(next){
-    if(seen.has(next)||new URL(next).origin!==new URL(endpoint).origin)
+    if(seen.has(next)||new URL(next).origin!==new URL(catalog).origin)
       throw Error('目录分页链接异常');
     seen.add(next);
     const data=await catalogPage(next,signal);
     items.push(...data.features.filter(it=>!ids||ids.includes(it.id)));
     next=data.links?.find(l=>l.rel==='next')?.href;
   }
-  const row = group(items)
+  const row = (isLand(frame)?landRows(items):group(items))
     .find(r => r.id === frame.id);
-  const names = row?.tiles.map(t=>t.properties['s2:product_uri'].split('_')[5]);
-  const expected=frame.tiles.split(' + ');
+  const names = row?.tiles.map(sceneName);
+  const expected=isLand(frame)&&ids?ids:frame.tiles.split(' + ');
   if (!row || (ids ? ids.length!==names.length || names.some(n=>!expected.includes(n)) ||
       ids.some(id=>!row.tiles.some(t=>t.id===id)) : names.slice().sort().join()!==expected.sort().join()))
     throw Error('无法匹配原始过境及全部图幅，请重新检索取图');
@@ -29,7 +30,7 @@ async function sourceItems(frame, grid, signal) {
 }
 
 function hasSource(f) {
-  return current?.grid?.bbox && /^S2[A-Z]_MSIL2A_/.test(f.id);
+  return current?.grid?.bbox && (isLand(f)||/^S2[A-Z]_MSIL2A_/.test(f.id));
 }
 
 async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=null) {
@@ -71,7 +72,7 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
       return (x,y)=>{
         const dn=sample?.(x,y)?.[0];
         if (!Number.isFinite(dn) || dn===Number(meta?.nodata??0)) return NaN;
-        return key==='scl'?dn:dn*meta.scale+(meta.offset??0);
+        return key==='scl'?(it.land?landClass(dn):dn):dn*meta.scale+(meta.offset??0);
       };
     }));
     for(let y=0;y<h;y++){
@@ -132,10 +133,10 @@ function presentRaster(canvas,out,name) {
 }
 function openNDVI(){
   const f=frames[now], g=current?.grid;
-  if(!hasSource(f)) return say('需要 AWS 取图帧，无法从 RGB 反推 NDVI');
+  if(!hasSource(f)) return say('需要 带原始波段的取图帧，无法从 RGB 反推 NDVI');
   const {w,h}=f;
   processingDialog('植被指数 · '+f.date,
-    '<p>补取 B08、B04 和 SCL，按展示网格采样。原始窗口约 '+Math.ceil(g.w*g.h*.0425/1048576)+' MiB（未压缩，实际传输随分块变化）。透明区域为云、云影或无效值。季节变化也会影响指数。</p>',
+    '<p>补取原始近红外、红光和质量掩膜，按展示网格采样。原始窗口约 '+Math.ceil(g.w*g.h*(isLand(f)?6/900:.0425)/1048576)+' MiB（未压缩，实际传输随分块变化）。透明区域为云、云影或无效值。季节变化也会影响指数。</p>',
     async(signal,status,out)=>{
       const [nir,red,scl]=await readBands(f,g,w,h,['nir','red','scl'],signal);
       const canvas=document.createElement('canvas');

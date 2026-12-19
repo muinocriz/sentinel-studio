@@ -13,7 +13,7 @@ function landRows(items){
     if(![a.red,a.green,a.blue,nir,a.qa_pixel].every(b=>b?.href)) continue;
     const epsg=p['proj:epsg']||Number(p['proj:code']?.split(':')[1]);
     const date=new Date(time+28800000).toISOString().slice(0,10);
-    const id='L'+sat+'_C2_'+date+'_P'+path;
+    const id='L'+sat+'_C2_'+date.replaceAll('-','')+'_P'+path;
     const row=passes.get(id)||{id,date,cloud:0,tiles:[]};
     const assets={scl:a.qa_pixel};
     for(const [key,b] of Object.entries({red:a.red,green:a.green,blue:a.blue,nir}))

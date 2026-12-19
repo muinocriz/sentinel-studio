@@ -65,3 +65,5 @@ JPEG 延用原缓存键，PNG 增加格式标识。项目 ZIP v2 按文件头确
 
 ### Landsat
 js/landsat.js 处理 Microsoft Planetary Computer landsat-c2-l2。按卫星、北京时间日期和 WRS 路径分组，保留场景 ID。QA_PIXEL 映射到复核使用的分类子集。匿名签名仅驻留内存，原始波段按区域读取，项目保存展示帧。
+
+Landsat 反射率采用 DN × 0.0000275 − 0.2。多景回读使用项目 itemIds 校验完整场景，NDVI 排除云、影、雪与填充。跨传感器匀色匹配同位置晴空陆地，仅用于展示。
