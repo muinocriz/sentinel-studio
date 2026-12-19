@@ -70,6 +70,7 @@ function retryAfterMs(value) {
 async function fetchBlock(url, range, signal) {
   if (tileThread) return requestBlock(url.href, range);
   const host = new URL(url).host;
+  if(host===landHost)url=await signLand(new URL(url),signal);
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     try {
@@ -253,7 +254,7 @@ function rasterReader({x0,y0,dx,dy,l,r,t,b,samples,data}){
 // Limit Range concurrency per COG, synthesize only the hidden range metadata from STAC file:size.
 async function windowData(asset, bounds, spacing, signal, cacheKey=null) {
   const url = new URL(asset.href);
-  if (url.protocol !== "https:" || !url.hostname.endsWith(".amazonaws.com"))
+  if (url.protocol !== "https:" || (!url.hostname.endsWith(".amazonaws.com") && url.hostname!==landHost))
     throw Error("不支持的影像地址");
   if(cacheKey){
     const hit=await cachedScl(cacheKey,bounds,spacing).catch(()=>null);
@@ -355,7 +356,7 @@ function planTiles(tiles,g){
 }
 
 async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
-  const step = Math.max(10, g.w / width, g.h / 2160),
+  const step = Math.max(isLand(row)?30:10, g.w / width, g.h / 2160),
     w = Math.round(g.w / step),
     h = Math.round(g.h / step);
   const canvas = tileThread ? new OffscreenCanvas(w, h) : document.createElement("canvas");
@@ -389,6 +390,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
         Math.max(...xs) + 100,
         Math.max(...ys) + 100,
       ];
+    if(it.land)return {...await landPixels(it,bounds,step,signal,mode),tr};
     const [rgb, scl] = await Promise.all([
       windowData(it.assets.visual, bounds, step, signal),
       mode !== "catalog" && it.assets.scl
@@ -449,7 +451,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
     itemIds: plan.map(({it}) => it.id),
     date: row.date,
     tiles: row.tiles
-      .map((t) => t.properties["s2:product_uri"].split("_")[5])
+      .map(sceneName)
       .join(" + "),
     coverage,
     cloudMode: mode,

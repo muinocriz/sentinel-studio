@@ -62,3 +62,6 @@ ai-v1 的 items 可选增加 preview 和 thumb 两个 PNG Blob。保留 blob 为
 JPEG 延用原缓存键，PNG 增加格式标识。项目 ZIP v2 按文件头确定 jpg 或 png，保留图片字节与逐帧校验。
 
 项目包保留有序 itemIds，旧包按过境和图幅重新匹配。临时帧未写入缓存时不提交缺帧项目快照。
+
+### Landsat
+js/landsat.js 处理 Microsoft Planetary Computer landsat-c2-l2。按卫星、北京时间日期和 WRS 路径分组，保留场景 ID。QA_PIXEL 映射到复核使用的分类子集。匿名签名仅驻留内存，原始波段按区域读取，项目保存展示帧。

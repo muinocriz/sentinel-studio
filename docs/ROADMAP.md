@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.71.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.72.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.72.0 · 接入 Landsat 历史目录和真彩色取图
+
+支持 Landsat 4、5、7、8、9 反射率合成、质量标记、按需签名和分段读取。
 
 ## 0.71.0 · 校验延时时长，统一项目文档版本
 

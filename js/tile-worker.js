@@ -1,5 +1,5 @@
 // One worker per active frame. Networking stays behind the page-wide limiter.
-importScripts("../vendor/proj4.js", "../vendor/geotiff.js", "tiles.js");
+importScripts("../vendor/proj4.js", "../vendor/geotiff.js", "landsat.js", "tiles.js");
 const zoneCRS = (code) =>
   "+proj=utm +zone=" +
   (code % 100) +
