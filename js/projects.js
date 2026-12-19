@@ -61,9 +61,10 @@ function persist() {
   if (!ready) return;
   const s = snapshot(),
     key = pid;
-  return db("projects", key, { ...s, pid: key, time: Date.now() }).catch(() =>
-    say("自动保存失败，请导出项目"),
-  );
+  return db("projects", key, { ...s, pid: key, time: Date.now() }).then(()=>true,()=>{
+    say("自动保存失败，请导出项目");
+    return false;
+  });
 }
 function scheduleSave() {
   if (!ready) return;
@@ -133,6 +134,7 @@ function download(blob, name) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return name+" · "+(blob.size/1048576).toFixed(2)+" MiB · 已请求浏览器下载";
 }
 async function hash(bytes) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
@@ -144,13 +146,14 @@ function frameExtension(bytes) {
   if ([137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)) return "png";
   throw Error("项目图片格式不支持，请使用 JPEG 或 PNG");
 }
-async function exportPack() {
+async function exportPack(active) {
   const counts = new Map();
   const s = snapshot(),
     entries = {},
     sources = frames.slice();
   let size = 0;
   for (const [i, f] of s.frames.entries()) {
+    if(!active()) return;
     const blob =
       sources[i].blob || (await (await fetch(sources[i].url)).blob());
     size += blob.size;
@@ -169,7 +172,8 @@ async function exportPack() {
   }
   s.schemaVersion = 2;
   entries["project.json"] = fflate.strToU8(JSON.stringify(s));
-  download(
+  if(!active()) return;
+  return s.frames.length+" 张影像 · "+download(
     new Blob([fflate.zipSync(entries, { level: 0 })], {
       type: "application/zip",
     }),
@@ -325,8 +329,7 @@ async function importFiles(input) {
   $("guides").checked = !!s.safe;
   if (config.grid) draft = config;
   draw();
-  await persist();
-  closeDlg();
+  return {title:config.title,count:list.length,saved:await persist()};
 }
 async function project() {
   modal(
@@ -336,16 +339,36 @@ async function project() {
     () => run(exportPack),
   );
   const msg = $("packNote");
-  async function run(fn) {
+  const files=$("files"), reopen=$("reopen"), recent=$("recent");
+  reopen.disabled=true;
+  async function run(fn,verb) {
+    if($("ok").disabled) return;
+    const task=dialogTask({locked:!!verb,freeze:true});
+    msg.textContent="处理中…";
     try {
-      msg.textContent = "处理中…";
-      await fn();
-      msg.textContent = "打包完成，请检查浏览器下载记录";
-    } catch (e) {
-      msg.textContent = e.message;
+      const result=await fn(task.active);
+      if(!task.active()) return;
+      if(verb){
+        task.finish("");
+        closeDlg();
+        say(verb+"「"+result.title+"」 · "+result.count+" 张影像"+
+          (result.saved===false?" · 自动保存失败，请导出项目":""));
+      } else {
+        msg.textContent="项目打包完成";
+        task.finish(result,"再次导出");
+      }
+    } catch(error) {
+      msg.textContent=error.message;
+      if(verb){
+        task.finish("操作失败，请重新选择文件或项目",null,true);
+        $("ok").textContent="导出完整包";
+        files.value="";
+      } else task.fail(error);
+    } finally {
+      if(task.active()) reopen.disabled=!recent.options.length;
     }
   }
-  $("files").onchange = (e) => run(() => importFiles(e.target));
+  files.onchange=()=>{ if(files.files.length) run(()=>importFiles(files),"已导入"); };
   await persist();
   const rows = await db("projects", null).catch(() => []);
   if (!msg.isConnected) return;
@@ -354,11 +377,12 @@ async function project() {
     .forEach((p, i) =>
       $("recent").add(new Option(p.title + " · " + p.frames.length + " 张", i)),
     );
-  $("reopen").onclick = () =>
-    run(async () => {
-      await switchProject(rows[+$("recent").value]);
-      closeDlg();
-    });
+  reopen.disabled=!rows.length || $("ok").disabled;
+  reopen.onclick=()=>run(async()=>{
+    const p=rows[+recent.value];
+    await switchProject(p);
+    return {title:p.title,count:p.frames.length};
+  },"已打开");
 }
 async function boot() {
   try {

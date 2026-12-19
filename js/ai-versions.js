@@ -264,7 +264,11 @@ const AI = (() => {
     save.textContent='保存 PNG';
     const name=pngName(frame);
     save.title=name;
-    save.onclick=()=>download(v.blob,name);
+    save.onclick=()=>{
+      const receipt=download(v.blob,name);
+      save.textContent='已请求下载 · 再次保存 PNG';
+      save.title=receipt;
+    };
     const info=document.createElement('p');
     info.textContent='左原片 · 右 '+kind(v)+' · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px · 模型 '+v.hash.slice(0,12);
     out.replaceChildren(wrap,slide,info,save);
@@ -348,7 +352,8 @@ const AI = (() => {
     if(out) draw();
     const persisted=await saved;
     if(!out) return persisted;
-    status.textContent=(reused?'已复用相同结果':'增强完成')+(persisted?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
+    status.textContent=(reused?'已复用相同结果':'超清完成')+' · 已应用 · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px'+(persisted?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
+    return persisted;
   }
   async function save(f,g,roi,hash,blob,native,out,status,previews={}){
     const original=await canvasBlob(native);

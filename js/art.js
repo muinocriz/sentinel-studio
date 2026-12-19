@@ -294,15 +294,18 @@ async function output() {
     `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${seasonal ? "30 fps · 按日期各 0.5 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐四季后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
+      if(isMotion()) return exportMotion(indices,workExportStem(),$("format").value);
+      const task=dialogTask({freeze:true});
+      let receipt;
       try {
         const stem = workExportStem(),
           fmt = $("format").value;
-        if (isMotion()) return exportMotion(indices, stem, fmt);
         const c = await artwork().render(indices);
         const png = await canvasBlob(
           c,
           fmt === "JPG" ? "image/jpeg" : "image/png",
         );
+        if(!task.active()) return;
         if (fmt === "图文 ZIP") {
           const md = [
             "# " + $("headline").value,
@@ -314,11 +317,13 @@ async function output() {
               )
               .join("\n\n"),
           ].join("\n\n");
-          download(
+          const bytes=new Uint8Array(await png.arrayBuffer());
+          if(!task.active()) return;
+          receipt=download(
             new Blob([
               fflate.zipSync(
                 {
-                  [stem + ".png"]: new Uint8Array(await png.arrayBuffer()),
+                  [stem + ".png"]: bytes,
                   "caption.md": fflate.strToU8(md),
                 },
                 { level: 0 },
@@ -326,9 +331,10 @@ async function output() {
             ]),
             stem + "-post.zip",
           );
-        } else download(png, stem + "." + fmt.toLowerCase());
+        } else receipt=download(png, stem + "." + fmt.toLowerCase());
+        task.finish("图片生成完成 · "+c.width+" × "+c.height+" px · "+receipt,"再次下载");
       } catch (e) {
-        $("result").textContent = e.message;
+        task.fail(e);
       }
     },
   );

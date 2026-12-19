@@ -103,6 +103,24 @@ function area() {
     "查询目录",
     search,
   );
+  const initial=draft;
+  const apply=document.createElement("button");
+  apply.id="applyArea";
+  apply.textContent="应用取景";
+  $("ok").before(apply);
+  apply.onclick=()=>{
+    try {
+      const grid=currentGrid();
+      draft={...initial,city:+$("city").value,method:+$("xy").dataset.method,
+        values:[...$("xy").querySelectorAll("input")].map(e=>e.valueAsNumber),grid};
+      $("dlg").close("area");
+      say("已应用取景 · "+grid.w/1000+" × "+grid.h/1000+" km");
+    } catch(error) { $("note").textContent=error.message; }
+  };
+  $("dlg").returnValue="";
+  $("dlg").addEventListener("close",()=>{
+    if(!["area","loaded"].includes($("dlg").returnValue)) draft=initial;
+  },{once:true});
   $("dlg").classList.add("wide");
   setupCDSE();
   $("city").value = areaPreset(draft);
@@ -143,13 +161,6 @@ function area() {
   invalidate();
 }
 $("dlg").addEventListener("close", () => {
-  if ($("city") && $("xy")) {
-    try {
-      const grid = currentGrid();
-      draft = { ...draft, city: +$("city").value, method: +$("xy").dataset.method,
-        values: [...$("xy").querySelectorAll("input")].map(e=>e.valueAsNumber), grid };
-    } catch { /* Keep the last valid area while a field is incomplete. */ }
-  }
   searchAbort?.abort();
   $("dlg").classList.remove("wide");
   $("dlg").oninput = null;

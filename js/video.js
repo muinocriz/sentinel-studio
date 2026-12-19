@@ -23,8 +23,8 @@ function videoDialog() {
         msg = $("encoding"),
         ctl = new AbortController();
       $("dlg").addEventListener("close", () => ctl.abort(), { once: true });
-      const fields = [...$("dlg").querySelectorAll("select,input,.osmStyles button,#ok")];
-      fields.forEach((e) => (e.disabled = true));
+      const task=dialogTask({freeze:true});
+      let receipt;
       let writer;
       try {
         const { rate, lead, tail } = opts();
@@ -78,28 +78,29 @@ function videoDialog() {
         if (writer) {
           await writer.finalize();
           ctl.signal.throwIfAborted();
-          download(
+          receipt=download(
             new Blob([writer.target.buffer], {
               type: format ? "video/webm" : "video/mp4",
             }),
             stem + "." + (format ? "webm" : "mp4"),
           );
         } else
-          download(
+          receipt=download(
             new Blob([fflate.zipSync(entries, { level: 0 })], {
               type: "application/zip",
             }),
             stem + "-frames.zip",
           );
-        msg.textContent = "生成完成，已请求浏览器下载。";
+        msg.textContent = "生成完成";
+        task.finish(selected.length+" 张 · "+canvas.width+" × "+canvas.height+" px · "+receipt,"再次下载");
       } catch (e) {
+        task.fail(e);
         msg.textContent = e.message;
         if (writer)
           try {
             await writer.cancel();
           } catch {}
-      } finally {
-        fields.forEach((e) => (e.disabled = false));
+
       }
     },
   );
@@ -208,8 +209,7 @@ async function exportMotion(indices, stem, fmt) {
   const ctl = new AbortController();
   const abort = () => ctl.abort();
   dialog.addEventListener("close",abort);
-  const fields = [...dialog.querySelectorAll("select,input,textarea,.osmStyles button,#ok,#replay")].filter(e=>!e.disabled);
-  fields.forEach(e=>e.disabled=true);
+  const task=dialogTask({freeze:true});
   let writer;
   try {
     status.textContent = "正在合成影像…";
@@ -229,14 +229,16 @@ async function exportMotion(indices, stem, fmt) {
     }
     await writer.finalize();
     ctl.signal.throwIfAborted();
-    download(new Blob([writer.target.buffer],{type:"video/"+fmt}),stem+"."+fmt);
-    status.textContent = "已请求浏览器下载。";
+    const receipt=download(new Blob([writer.target.buffer],{type:"video/"+fmt}),stem+"."+fmt);
+    status.textContent = "视频生成完成";
+    task.finish("3 秒 · "+clip.canvas.width+" × "+clip.canvas.height+" px · "+receipt,"再次下载");
   } catch (error) {
+    task.fail(error);
     status.textContent = error.message;
     if (writer) try { await writer.cancel(); } catch {}
   } finally {
     dialog.removeEventListener("close",abort);
-    fields.forEach(e=>e.disabled=false);
+
   }
 }
 

@@ -106,7 +106,7 @@ async function downloadRows() {
     errors = [],
     progress = $("progress");
   const fields = [
-    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok"),
+    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea"),
   ];
   fields.forEach((e) => (e.disabled = true));
   $("load").textContent = "停止";
@@ -232,7 +232,8 @@ async function downloadRows() {
     $("finish").hidden = false;
     $("finish").onclick = () => {
       openDownloads(list, config);
-      closeDlg();
+      $("dlg").close("loaded");
+      say("已载入 "+list.length+" 张影像");
     };
   }
 }

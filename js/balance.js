@@ -22,6 +22,7 @@ function toggleBalance(){
   if(result) result.enabled = !result.enabled;
   closeDlg();
   draw();
+  say(result?.enabled?"已恢复匀色":"已切换至原片");
 }
 async function balanceInput(i, signal){
   const f=frames[i], {w,h}=f;
@@ -86,7 +87,7 @@ function openBalance(){
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
     '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。按需补取 SCL，单通道最多修正 18 级。仅本次会话的当前模式生效。</p>'+
-    (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw()">复位</button>':''),
+    (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw();say(\'已重置当前模式匀色\')">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
       const histogram=$('balanceMethod').selectedIndex===1;
@@ -135,7 +136,7 @@ function openBalance(){
         balanceResults.set(scope,{images:next,enabled:true});
         closeDlg();
         draw();
-        say('已匹配 '+next.size+' 帧'+(failures.length?'，跳过 '+failures.join('，'):''));
+        say('已应用匀色 · 已匹配 '+next.size+' 帧'+(failures.length?'，跳过 '+failures.join('，'):''));
       }finally{
         if(next!==balanceResults.get(scope)?.images) next.forEach(url=>URL.revokeObjectURL(url));
       }

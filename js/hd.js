@@ -104,12 +104,14 @@ function hd(){
             (temporary?' · '+temporary+' 张未写入本机，请及时另存':'')+
             (pending?' · 未处理 '+pending+' 张':'')+
             (failures.length?' · 失败 '+failures.join('，'):'');
-          return;
+          if(!created && !reused) throw Error(status.textContent);
+          const warning=!!(temporary||pending||skipped||failures.length);
+          return {warning,summary:(warning?'请核对结果':'批量超清完成')+' · '+status.textContent};
         }
         const prior=await AI.find(f,roi,hash);
         signal.throwIfAborted();
-        if(prior) return await AI.selectResult(f,prior,out,status);
-        await generate(f,status,out);
+        const saved=prior ? await AI.selectResult(f,prior,out,status) : await generate(f,status,out);
+        return {warning:!saved};
       }finally{controls.disabled=false;if(batch && frames.includes(f)) draw();}
     },'开始高清推理');
   const area=bindHDRegion(g,photos[frames.indexOf(f)],region);

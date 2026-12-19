@@ -271,11 +271,60 @@ function modal(title, html, ok, action) {
     title +
     '</h2><button class="flat" onclick="closeDlg()">关闭 ×</button></div>' +
     html +
-    '<footer><button onclick="closeDlg()">取消</button><button class="pri" id="ok">' +
+    '<footer><span id="taskNote" role="status" hidden></span><button id="dismiss" onclick="closeDlg()">取消</button><button class="pri" id="ok">' +
     ok +
-    "</button></footer>";
-  $("ok").onclick = action;
+    "</button><button hidden class="pri" id="done" onclick="closeDlg()">完成</button></footer>";
+  const primary=$("ok"), done=$("done"), status=$("taskNote");
+  // Edited export options describe the next output, not the last download.
+  $("dlg").querySelectorAll("input,select,textarea").forEach(field=>{
+    field.addEventListener("input",()=>{
+      if(done.hidden || !$("format") && !$("encoding")) return;
+      status.hidden=done.hidden=true;
+      $("dismiss").hidden=false;
+      primary.textContent=ok;
+      primary.classList.add("pri");
+    });
+  });
+  primary.onclick = action;
   $("dlg").showModal();
+}
+// Scope asynchronous feedback to the dialog that started the operation.
+function dialogTask({locked=false, freeze=false}={}) {
+  const dlg=$("dlg"), ok=$("ok"), back=$("dismiss"), done=$("done"), note=$("taskNote");
+  const x=dlg.querySelector(".line button"), label=ok.textContent;
+  const active=()=>dlg.open && ok.isConnected;
+  const fields=freeze ? [...dlg.querySelectorAll("input,select,textarea,button")].filter(
+    el=>!el.disabled && el!==back && el!==x && el!==done) : [];
+  const block=e=>e.preventDefault();
+  if(locked) dlg.addEventListener("cancel",block);
+  fields.forEach(el=>el.disabled=true);
+  x.disabled=locked;
+  done.hidden=true;
+  back.hidden=locked;
+  back.textContent="取消任务";
+  ok.classList.add("pri");
+  ok.disabled=true;
+  ok.textContent="处理中…";
+  note.hidden=true;
+  function finish(message,repeat,warning=false) {
+    dlg.removeEventListener("cancel",block);
+    fields.forEach(el=>el.disabled=false);
+    if(!active()) return;
+    x.disabled=ok.disabled=false;
+    note.hidden=!message;
+    note.textContent=message;
+    note.classList.toggle("attention",warning);
+    back.hidden=!!repeat;
+    back.textContent="关闭";
+    ok.classList.toggle("pri",!repeat);
+    ok.textContent=repeat || label;
+    done.hidden=!repeat;
+    if(repeat) done.focus({preventScroll:true});
+  }
+  return { active, finish, fail(error) {
+    finish(error.message || String(error),null,true);
+    ok.textContent="重试";
+  }};
 }
 function closeDlg() {
   $("dlg").close();

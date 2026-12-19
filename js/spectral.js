@@ -95,13 +95,23 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
 function processingDialog(title, form, action, label='开始处理') {
   const ctrl=new AbortController();
   modal(title,form+'<p role="status" id="processingStatus"></p><div id="derived"></div>',label,async()=>{
-    const button=$('ok'), status=$('processingStatus'), out=$('derived');
-    button.disabled=true;
+    const status=$('processingStatus'), out=$('derived');
+    const task=dialogTask({freeze:true});
+    status.classList.remove("attention");
     out.replaceChildren();
     status.textContent='处理中，关闭可取消';
-    try { await action(ctrl.signal,status,out); }
-    catch(e){ status.textContent=e.message; }
-    finally {button.disabled=false;}
+    try {
+      const report=await action(ctrl.signal,status,out);
+      if(!task.active()) return;
+      const hd=!!$('hdOptions');
+      const warning=!!report?.warning;
+      status.classList.toggle("attention",warning);
+      if(hd) $('done').textContent="完成并返回";
+      task.finish(report?.summary || status.textContent,hd?"继续超清":"重新计算",warning);
+    } catch(e) {
+      status.textContent=e.message;
+      task.fail(e);
+    }
   });
   $('dlg').addEventListener('close',()=>ctrl.abort(),{once:true});
 }
@@ -109,7 +119,16 @@ function presentRaster(canvas,out,name) {
   canvas.style.width='100%';
   const save=document.createElement('button');
   save.textContent='保存 PNG';
-  save.onclick=()=>canvas.toBlob(blob=>blob?download(blob,name+'.png'):say('无法编码 PNG'));
+  save.onclick=async()=>{
+    if(save.disabled) return;
+    save.disabled=true;
+    const note=$('taskNote');
+    try {
+      const blob=await canvasBlob(canvas);
+      if(save.isConnected && $('dlg').open) note.textContent=download(blob,name+'.png');
+    } catch(error) { note.textContent=error.message; }
+    finally { save.disabled=false; }
+  };
   out.append(canvas,save);
 }
 function openNDVI(){
@@ -144,7 +163,7 @@ function openNDVI(){
       ctx.fillStyle='#163329'; ctx.font='14px sans-serif';
       ctx.fillText('−1',3,h+33); ctx.fillText('0',canvas.width/2-4,h+33);
       ctx.fillText('+1',canvas.width-23,h+33); ctx.fillText('NDVI '+f.date,30,h+33,canvas.width/2-40);
-      status.textContent='有效像元 '+(count*100/(w*h)).toFixed(1)+'%';
+      status.textContent='NDVI 生成完成 · 有效像元 '+(count*100/(w*h)).toFixed(1)+'%';
       presentRaster(canvas,out,f.id+'-NDVI');
     },'补取并计算');
 }
