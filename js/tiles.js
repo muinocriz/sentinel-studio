@@ -1,33 +1,129 @@
-// One shared FIFO for all dates and layers. Release after reading the body.
-function limitReads(limit) {
-  const waiting = [];
-  let busy = 0;
-  return async (work) => {
-    if (busy < limit) busy++;
-    else await new Promise(resolve => waiting.push(resolve));
-    try {
-      return await work();
-    } finally {
-      if (waiting.length) waiting.shift()();
-      else busy--;
-    }
-  };
-}
-const rangeSlot = limitReads(8);
+// Page-wide COG scheduler: active Range transfers, not whole frames.
 const tileThread = typeof document === "undefined";
 const workerURL = tileThread ? null : new URL("tile-worker.js", document.currentScript.src);
 
-function fetchBlock(url, range, signal) {
-  if (tileThread) return requestBlock(url.href, range);
-  return rangeSlot(async () => {
-      signal.throwIfAborted();
-      const r = await fetch(url, { headers: { Range: range }, signal });
-      if (r.status !== 206) {
-        await r.body?.cancel();
-        throw Error("无法分段读取 HTTP " + r.status);
-      }
-      return { buf: await r.arrayBuffer(), contentType: r.headers.get("Content-Type"), contentRange: r.headers.get("Content-Range") };
+function rangeDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const cancel = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", cancel, { once: true });
   });
+}
+const rangeControl = {
+  limit: 8, busy: 0, waiting: [], cooldown: 0, timer: null,
+  blocked: new Map(), bytes: 0, completed: 0, retries: 0, pressure: 0,
+  lastWarning: "",
+  setLimit(n) { this.limit = n; this.pump(); },
+  pump() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (!this.waiting.length) return;
+    const delay = this.cooldown - Date.now();
+    if (delay > 0) {
+      this.timer = setTimeout(() => this.pump(), Math.min(delay, 2147483647));
+      return;
+    }
+    while (this.busy < this.limit && this.waiting.length) {
+      const job = this.waiting.shift();
+      job.signal.removeEventListener("abort", job.cancel);
+      if (job.signal.aborted) { job.reject(job.signal.reason); continue; }
+      this.busy++;
+      Promise.resolve().then(job.work).then(job.resolve, job.reject).finally(() => {
+        this.busy--;
+        this.pump();
+      });
+    }
+  },
+  run(work, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) { reject(signal.reason); return; }
+      const job = { work, signal, resolve, reject };
+      job.cancel = () => {
+        const i = this.waiting.indexOf(job);
+        if (i >= 0) this.waiting.splice(i, 1);
+        reject(signal.reason);
+        this.pump();
+      };
+      signal.addEventListener("abort", job.cancel, { once: true });
+      this.waiting.push(job);
+      this.pump();
+    });
+  },
+  slow(ms, message) {
+    this.pressure++;
+    this.lastWarning = message;
+    this.cooldown = Math.max(this.cooldown, Date.now() + ms);
+    this.setLimit(Math.max(2, Math.floor(this.limit / 2)));
+  },
+};
+function retryAfterMs(value) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
+}
+async function fetchBlock(url, range, signal) {
+  if (tileThread) return requestBlock(url.href, range);
+  const host = new URL(url).host;
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await rangeControl.run(async () => {
+        signal.throwIfAborted();
+        if ((rangeControl.blocked.get(host) || 0) > Date.now())
+          throw Object.assign(Error("HTTP 403：影像源暂停访问，请稍后重试"), { status: 403 });
+        const request = new AbortController();
+        const cancel = () => request.abort(signal.reason);
+        signal.addEventListener("abort", cancel, { once: true });
+        const timer = setTimeout(() => request.abort(), 45000);
+        try {
+          const r = await fetch(url, { headers: { Range: range }, signal: request.signal });
+          if (r.status !== 206) {
+            const status = r.status;
+            const retryMs = retryAfterMs(r.headers.get("Retry-After"));
+            await r.body?.cancel().catch(() => {});
+            const error = Object.assign(Error("无法分段读取 HTTP " + status), { status, retryMs });
+            if (status === 403) {
+              rangeControl.blocked.set(host, Date.now() + 60000);
+              rangeControl.slow(1000, "HTTP 403：影像源暂停 60 秒");
+            } else if (status === 429 || status === 503) {
+              rangeControl.slow(Math.max(retryMs, 2000 * 2 ** attempt + Math.random() * 500),
+                "HTTP " + status + "：降低并发并等待重试");
+            }
+            throw error;
+          }
+          const buf = await r.arrayBuffer();
+          rangeControl.bytes += buf.byteLength;
+          rangeControl.completed++;
+          return { buf, contentType: r.headers.get("Content-Type"), contentRange: r.headers.get("Content-Range") };
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", cancel);
+        }
+      }, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      const status = error.status;
+      const transient = !status || status === 408 || status === 429 || status >= 500;
+      if (!transient || attempt >= 2) throw error;
+      rangeControl.retries++;
+      if (status !== 429 && status !== 503) {
+        const delay = Math.max(error.retryMs || 0, 700 * 2 ** attempt + Math.random() * 400);
+        rangeControl.pressure++;
+        rangeControl.lastWarning = status ? "HTTP " + status + "：分段重试" : "网络异常或超时：分段重试";
+        rangeControl.setLimit(Math.max(2, Math.floor(rangeControl.limit / 2)));
+        await rangeDelay(delay, signal);
+      } else {
+        // Shared cooldown is enforced before any new Range transfer.
+        await rangeDelay(200 + Math.random() * 300, signal);
+      }
+    }
+  }
 }
 
 // Transfer buffers without copying. A failed worker startup falls back locally.

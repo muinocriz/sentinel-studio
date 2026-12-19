@@ -53,7 +53,7 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><div id="progress" class="info"></div><button hidden id="finish">打开成功帧</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="finish">打开成功帧</button>';
   if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
     $("cloudMode").value = current.cloudMode || "full";
   $("all").onclick = () => {
@@ -65,6 +65,28 @@ function batchUI() {
 }
 $("dlg").addEventListener("close", () => queue?.abort());
 const memory = new Map();
+function downloadBudget(profile, grid, width) {
+  const presets = { safe: [2, 6], auto: [6, 16], fast: [8, 24], max: [12, 32] };
+  let [frames, requests] = presets[profile] || presets.auto;
+  const ram = navigator.deviceMemory;
+  const cores = navigator.hardwareConcurrency || 4;
+  const step = Math.max(10, grid.w / width, grid.h / 2160);
+  const pixels = Math.round(grid.w / step) * Math.round(grid.h / step);
+  const workerOK = typeof Worker === "function" && typeof OffscreenCanvas === "function";
+  if (!workerOK || ram <= 4 || cores <= 2) {
+    frames = Math.min(frames, 2);
+    requests = Math.min(requests, 8);
+  } else {
+    frames = Math.min(frames, ram >= 8 ? cores : 4, pixels > 2400000 ? 4 : Infinity);
+    if (!(ram >= 8)) requests = Math.min(requests, 12);
+  }
+  return { frames: Math.max(1, frames), requests };
+}
+function downloadETA(seconds) {
+  if (!Number.isFinite(seconds)) return "估算中";
+  const s = Math.max(0, Math.ceil(seconds));
+  return s < 60 ? s + " 秒" : Math.ceil(s / 60) + " 分钟";
+}
 async function downloadRows() {
   if (queue) {
     queue.abort();
@@ -88,7 +110,29 @@ async function downloadRows() {
   fields.forEach((e) => (e.disabled = true));
   $("load").textContent = "停止";
   $("finish").hidden = true;
-  let cursor = 0;
+  const budget = downloadBudget($("downloadSpeed").value, config.grid, config.width);
+  const initial = Math.min(budget.requests, budget.requests <= 8 ? budget.requests : 12);
+  if (rangeControl.cooldown <= Date.now()) rangeControl.setLimit(initial);
+  else rangeControl.setLimit(Math.min(initial, rangeControl.limit));
+  let cursor = 0, active = 0, cached = 0, networkDone = 0, frameLimit = Math.min(budget.frames, 4);
+  let baseBytes = rangeControl.bytes, baseRetries = rangeControl.retries;
+  let seenPressure = rangeControl.pressure, lastBytes = baseBytes, lastTime = performance.now();
+  let previousRate = 0, speed = 0, stable = 0, lastWarning = "";
+  const started = lastTime;
+  function report() {
+    if (!progress.isConnected) return;
+    const seconds = (performance.now() - started) / 1000;
+    const remaining = rows.length - list.length - errors.length;
+    const eta = networkDone && seconds >= 3 ? downloadETA(seconds * remaining / networkDone) : "估算中";
+    const wait = Math.max(0, Math.ceil((rangeControl.cooldown - Date.now()) / 1000));
+    progress.textContent = "已处理 " + (list.length + errors.length) + "/" + rows.length +
+      " · 成功 " + list.length + " · 失败 " + errors.length + " · 缓存 " + cached +
+      " · 过境 " + active + "/" + frameLimit + " · Range " + rangeControl.busy + "/" + rangeControl.limit +
+      " · " + (speed / 1048576).toFixed(2) + " MiB/s · 已接收 " +
+      ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) + " MiB · 重试 " +
+      (rangeControl.retries - baseRetries) + " · 预计 " + eta +
+      (wait ? " · 限流冷却 " + wait + " 秒" : "") + (lastWarning ? " · " + lastWarning : "");
+  }
   async function take(row) {
     const key = JSON.stringify([
       ...(config.cloudMode === 'full' ? [] : [config.cloudMode]),
@@ -96,8 +140,6 @@ async function downloadRows() {
       config.width,
       row.tiles.map((t) => t.id),
     ]);
-    progress.textContent =
-      row.date + " · 已完成 " + list.length + "/" + rows.length;
     try {
       let frame =
         (current?.width === config.width &&
@@ -108,33 +150,66 @@ async function downloadRows() {
         (await window.restoreFrame?.(key));
       ctrl.signal.throwIfAborted();
       if (!frame) {
-        for (let retry = 0; retry < 2; retry++) {
-          try {
-            frame = await mosaic(row, config.grid, config.width, ctrl.signal, config.cloudMode);
-            break;
-          } catch (e) {
-            if (retry || ctrl.signal.aborted || e.message.includes("覆盖"))
-              throw e;
-            await new Promise((r) => setTimeout(r, 1300));
-          }
-        }
+        frame = await mosaic(row, config.grid, config.width, ctrl.signal, config.cloudMode);
         frame.key = key;
         await window.cacheFrame?.(frame);
-      }
+        networkDone++;
+      } else cached++;
       memory.set(key, frame);
       list.push(frame);
     } catch (e) {
       if (ctrl.signal.aborted) return;
       errors.push(row.date + " " + e.message);
     }
-    progress.textContent = "已处理 " + (list.length + errors.length) + "/" + rows.length;
   }
-  async function consume() {
-    while (!ctrl.signal.aborted && cursor < rows.length)
-      await take(rows[cursor++]);
-  }
-  const parallel = navigator.deviceMemory <= 4 ? 2 : 3;
-  await Promise.all(Array.from({ length: Math.min(parallel, rows.length) }, consume));
+  // A frame includes decoding and encoding; network slots are independent.
+  // Adapt on completed bytes rather than assuming the provider's throughput.
+  await new Promise(resolve => {
+    let interval;
+    function pump() {
+      if (!ctrl.signal.aborted && Date.now() >= rangeControl.cooldown) {
+        while (active < frameLimit && cursor < rows.length) {
+          active++;
+          take(rows[cursor++]).finally(() => { active--; pump(); });
+        }
+      }
+      report();
+      if (!active && (ctrl.signal.aborted || cursor >= rows.length)) {
+        clearInterval(interval);
+        ctrl.signal.removeEventListener("abort", pump);
+        resolve();
+      }
+    }
+    interval = setInterval(() => {
+      const now = performance.now();
+      speed = (rangeControl.bytes - lastBytes) * 1000 / Math.max(1, now - lastTime);
+      lastBytes = rangeControl.bytes;
+      lastTime = now;
+      if (seenPressure !== rangeControl.pressure) {
+        seenPressure = rangeControl.pressure;
+        frameLimit = Math.max(1, Math.floor(frameLimit / 2));
+        lastWarning = rangeControl.lastWarning;
+        stable = 0;
+        previousRate = 0;
+      } else if (Date.now() >= rangeControl.cooldown && speed > 0 && cursor < rows.length) {
+        stable++;
+        if (stable >= 2) {
+          // Increase only while throughput is not materially declining.
+          if (!previousRate || speed >= previousRate * 0.85) {
+            if (rangeControl.waiting.length || rangeControl.busy >= rangeControl.limit)
+              rangeControl.setLimit(Math.min(budget.requests, rangeControl.limit + 2));
+            frameLimit = Math.min(budget.frames, frameLimit + 1);
+          }
+          previousRate = speed;
+          stable = 0;
+        }
+      }
+      pump();
+    }, 2000);
+    ctrl.signal.addEventListener("abort", pump);
+    pump();
+  });
+  rangeControl.setLimit(Math.min(8, rangeControl.limit));
   const order = new Map(rows.map((row, i) => [row.id, i]));
   list.sort((a, b) => order.get(a.id) - order.get(b.id));
   queue = null;
@@ -146,8 +221,10 @@ async function downloadRows() {
     list.length +
     " 张，失败 " +
     errors.length +
-    " 张。" +
-    errors.join("；");
+    " 张" + (ctrl.signal.aborted ? "（已停止）" : "") +
+    " · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
+    " MiB · 重试 " + (rangeControl.retries - baseRetries) + " 次。" +
+    (lastWarning ? lastWarning + "。" : "") + errors.join("；");
   if (list.length) {
     $("finish").hidden = false;
     $("finish").onclick = () => {
