@@ -22,11 +22,30 @@ let now = 0,
   toastTimer,
   cut = 50,
   local = false;
-function say(s) {
-  $("toast").textContent = s;
-  $("toast").hidden = false;
+function say(s,critical=/失败|未恢复|未写入|丢失|未完整保存|空间不足|无法保存/.test(s)){
+  const toast=$("toast"),warning=$("warningText"),info=$("toastText");
+  toast.hidden=false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("toast").hidden = true), 2900);
+  if(critical){
+    info.textContent="";
+    warning.textContent=[...new Set([...warning.textContent.split("\n").filter(Boolean),s])].join("\n");
+    $("dismissWarning").hidden=false;
+    return;
+  }
+  info.textContent=s;
+  toastTimer=setTimeout(()=>{
+    info.textContent="";
+    toast.hidden=!warning.textContent;
+  },s.length>26?6500:3200);
+}
+function clearWarnings(){
+  $("warningText").textContent="";
+  $("dismissWarning").hidden=true;
+  $("toast").hidden=!$("toastText").textContent;
+}
+function keyboardPick(i){
+  pick(i);
+  $("pick-"+i)?.focus({preventScroll:true});
 }
 function grid() {
   $("gr").textContent = $("cards").classList.toggle("grid")
@@ -62,7 +81,7 @@ function draw() {
     visibleFrames()
       .map(
         (i) =>
-          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})">${AI.thumbnail(i)}<div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${date(i)} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
