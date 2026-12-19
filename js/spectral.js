@@ -12,9 +12,7 @@ async function sourceItems(frame, grid, signal) {
     if(seen.has(next)||new URL(next).origin!==new URL(endpoint).origin)
       throw Error('目录分页链接异常');
     seen.add(next);
-    const response=await fetch(next,{signal});
-    if(!response.ok) throw Error('无法补取目录 HTTP '+response.status);
-    const data=await response.json();
+    const data=await catalogPage(next,signal);
     items.push(...data.features.filter(it=>!ids||ids.includes(it.id)));
     next=data.links?.find(l=>l.rel==='next')?.href;
   }

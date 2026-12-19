@@ -108,6 +108,8 @@ function downloadETA(seconds) {
 }
 async function downloadRows(retry=null) {
   if (queue) {
+    $("load").disabled=true;
+    $("load").textContent="正在停止…";
     queue.abort();
     return;
   }
@@ -127,6 +129,17 @@ async function downloadRows(retry=null) {
     ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea"),
   ];
   fields.forEach((e) => (e.disabled = true));
+  const dlg=$("dlg"),toggle=$("dismiss");
+  const collapse=()=>{
+    const folded=dlg.classList.toggle("foldQueue");
+    toggle.textContent=folded?"展开下载详情":"收起下载详情";
+  };
+  toggle.onclick=collapse;
+  toggle.textContent="收起下载详情";
+  dlg.preventExit=()=>{
+    if(!ctrl.signal.aborted && confirm("停止取图并保留已完成结果？取消可继续下载，底部可收起详情。")) downloadRows();
+    return true;
+  };
   $("load").textContent = "停止";
   $("retryRows").hidden=$("finish").hidden = true;
   const budget = downloadBudget($("downloadSpeed").value, config.grid, config.width);
@@ -144,6 +157,10 @@ async function downloadRows(retry=null) {
     const remaining = rows.length - list.length - errors.length;
     const eta = networkDone && seconds >= 3 ? downloadETA(seconds * remaining / networkDone) : "估算中";
     const wait = Math.max(0, Math.ceil((rangeControl.cooldown - Date.now()) / 1000));
+    if(ctrl.signal.aborted){
+      progress.textContent="正在停止 · 等待 "+active+" 个任务结束 · 已获取 "+list.length+" 张";
+      return;
+    }
     progress.textContent = "已处理 " + (list.length + errors.length) + "/" + rows.length +
       " · 成功 " + list.length + " · 失败 " + errors.length + " · 缓存 " + cached +
       " · 过境 " + active + "/" + frameLimit + " · Range " + rangeControl.busy + "/" + rangeControl.limit +
@@ -236,25 +253,32 @@ async function downloadRows(retry=null) {
   });
   rangeControl.setLimit(Math.min(8, rangeControl.limit));
   const original=retry?.original||rows;
+  const unfinished=rows.filter(row=>!list.some(f=>f.id===row.id)&&!failed.includes(row));
   if(retry) list.push(...retry.previous);
   const order = new Map(original.map((row, i) => [row.id, i]));
   list.sort((a, b) => order.get(a.id) - order.get(b.id));
   queue = null;
   if (!progress.isConnected) return;
   fields.forEach((e) => (e.disabled = false));
+  dlg.preventExit=null;
+  dlg.classList.remove("foldQueue");
+  toggle.onclick=closeDlg;
+  toggle.textContent="关闭";
+  $("load").disabled=false;
   $("load").textContent = "取图";
   progress.textContent =
     "已获取（含缓存）" +
     list.length +
     " 张，失败 " +
     errors.length +
-    " 张" + (ctrl.signal.aborted ? "（已停止）" : "") +
+    " 张" + (ctrl.signal.aborted ? "（已停止 · 未处理 "+unfinished.length+" 张）" : "") +
     " · 已持久化 "+list.filter(f=>!f.temporary).length+" · 仅本次会话 "+list.filter(f=>f.temporary).length+" · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
     " MiB · 重试 " + (rangeControl.retries - baseRetries) + " 次。" +
     (lastWarning ? lastWarning + "。" : "") + errors.join("；");
+  failed.push(...unfinished);
   if(failed.length){
     $("retryRows").hidden=false;
-    $("retryRows").textContent="仅重试失败 "+failed.length+" 张";
+    $("retryRows").textContent=(unfinished.length?"继续未完成及失败 ":"仅重试失败 ")+failed.length+" 张";
     $("retryRows").onclick=()=>downloadRows({failed,previous:list,original});
   }
   if (list.length) {

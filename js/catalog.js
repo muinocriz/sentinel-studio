@@ -253,6 +253,32 @@ function group(items) {
     })
     .sort((a, b) => a.id.split("_")[2].localeCompare(b.id.split("_")[2]));
 }
+async function catalogPage(url,signal){
+  for(let attempt=0;attempt<3;attempt++){
+    signal.throwIfAborted();
+    const ctrl=new AbortController(),abort=()=>ctrl.abort();
+    const timer=setTimeout(abort,25000);
+    signal.addEventListener("abort",abort,{once:true});
+    try{
+      const response=await fetch(url,{signal:ctrl.signal});
+      if(!response.ok){
+        const status=response.status;
+        throw Object.assign(Error("目录 HTTP "+status),{permanent:status<500 && status!==408});
+      }
+      const data=await response.json();
+      if(!Array.isArray(data.features)) throw Error("目录返回格式异常");
+      return data;
+    }catch(error){
+      signal.throwIfAborted();
+      if(error.permanent) throw error;
+      if(attempt===2) throw Error((ctrl.signal.aborted?"目录请求超时":error instanceof TypeError?"网络或跨域请求失败":error.message)+"，已重试 2 次");
+    }finally{
+      clearTimeout(timer);
+      signal.removeEventListener("abort",abort);
+    }
+    await new Promise(resolve=>setTimeout(resolve,750*2**attempt));
+  }
+}
 async function search() {
   invalidate();
   const ctrl = (searchAbort = new AbortController());
@@ -312,9 +338,7 @@ async function search() {
         seen.add(next);
         $("note").textContent =
           "检索中 · 已读取 " + all.length + " 个图幅，关闭可取消";
-        const r = await fetch(next, { signal: ctrl.signal });
-        if (!r.ok) throw Error("目录 HTTP " + r.status);
-        const data = await r.json();
+        const data=await catalogPage(next,ctrl.signal);
         all.push(...data.features);
         next = data.links?.find((l) => l.rel === "next")?.href;
       }

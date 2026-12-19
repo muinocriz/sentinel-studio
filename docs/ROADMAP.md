@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.63.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.64.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.64.0 · 保护下载退出，显示停止进度，目录请求限时重试
+
+保护下载退出，显示停止进度，目录请求限时重试。关闭需确认停止，收起详情保持任务，结束后可续取。查询和补波段共用 25 秒超时及最多两次重试。
 
 ## 0.63.0 · 保留复核人工选择，限制缓存并支持失败重试
 

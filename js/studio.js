@@ -327,9 +327,14 @@ function dialogTask({locked=false, freeze=false}={}) {
   }};
 }
 function closeDlg() {
+  if($("dlg").preventExit?.()) return;
   $("dlg").close();
 }
+$("dlg").addEventListener("cancel",e=>{
+  if($("dlg").preventExit?.()) e.preventDefault();
+});
 $("dlg").onclose = () => {
+  $("dlg").preventExit=null;
   local = false;
   paint();
 };
