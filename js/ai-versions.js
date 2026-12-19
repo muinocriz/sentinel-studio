@@ -79,6 +79,7 @@ const AI = (() => {
         group.readFailed=true;
         return;
       }
+      if(data && (data.version!==1 || !Array.isArray(data.items))){group.readFailed=true;return;}
       if(data?.version===1){
         group.items=data.items;
         group.selected=data.selected;
@@ -129,10 +130,21 @@ const AI = (() => {
     }).join('');
     return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
   }
+  async function ensureRead(group){
+    if(!group?.readFailed) return;
+    const data=await db('cache',group.key).catch(()=>{throw Error('无法读取历史 AI 版本，请重试，已阻止覆盖');});
+    if(data && (data.version!==1 || !Array.isArray(data.items))) throw Error('历史 AI 数据不兼容，已阻止覆盖');
+    if(group.readFailed){
+      group.items=data?.items||[];
+      group.selected=data?.selected||'original';
+      group.readFailed=false;
+    }
+  }
   async function waitForExport(indices){
     const session=state;
     await ready;
     if(session!==state) throw Error('项目已切换，请重新打开导出窗口');
+    await Promise.all(indices.map(i=>ensureRead(state.get(frames[i]))));
     const failed=indices.filter(i=>state.get(frames[i])?.readFailed);
     if(failed.length) throw Error('AI 版本读取失败：'+failed.map(date).join('、')+'。请重新打开项目后重试。');
   }
@@ -332,6 +344,7 @@ const AI = (() => {
   function key(roi,hash){return [hash,roi.l,roi.t,roi.w,roi.h].join(':');}
   async function find(f,roi,hash,allowCover=false){
     await ready;
+    await ensureRead(state.get(f));
     const items=state.get(f)?.items;
     const exact=items?.find(v=>v.id===key(roi,hash));
     if(exact || !allowCover) return exact;
@@ -341,6 +354,7 @@ const AI = (() => {
   async function selectResult(f,v,out,status){
     const group=state.get(f);
     if(!group) throw Error('项目已切换，请重新打开影像');
+    await ensureRead(group);
     const reused=group.items.includes(v);
     if(!reused) group.items.push(v);
     group.selected=v.id;

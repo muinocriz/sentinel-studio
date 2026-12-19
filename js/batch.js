@@ -157,7 +157,10 @@ async function downloadRows() {
         frame.key = key;
         await window.cacheFrame?.(frame);
         networkDone++;
-      } else cached++;
+      } else {
+        if(frame.temporary) await cacheFrame(frame);
+        cached++;
+      }
       memory.set(key, frame);
       list.push(frame);
     } catch (e) {
@@ -220,20 +223,24 @@ async function downloadRows() {
   fields.forEach((e) => (e.disabled = false));
   $("load").textContent = "取图";
   progress.textContent =
-    "成功 " +
+    "已获取（含缓存）" +
     list.length +
     " 张，失败 " +
     errors.length +
     " 张" + (ctrl.signal.aborted ? "（已停止）" : "") +
-    " · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
+    " · 已持久化 "+list.filter(f=>!f.temporary).length+" · 仅本次会话 "+list.filter(f=>f.temporary).length+" · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
     " MiB · 重试 " + (rangeControl.retries - baseRetries) + " 次。" +
     (lastWarning ? lastWarning + "。" : "") + errors.join("；");
   if (list.length) {
     $("finish").hidden = false;
-    $("finish").onclick = () => {
-      openDownloads(list, config);
+    $("finish").onclick = async () => {
+      const task=dialogTask({locked:true,freeze:true});
+      let saved;
+      try { saved=await openDownloads(list, config); }
+      catch(error){task.finish(error.message,null,true);return;}
+      task.finish("");
       $("dlg").close("loaded");
-      say("已载入 "+list.length+" 张影像");
+      say("已载入 "+list.length+" 张影像"+(saved?"":" · 未完整保存，请立即导出项目"));
     };
   }
 }

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.60.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.61.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.61.0 · 保护历史增强版本和项目切换，区分临时影像
+
+保护历史增强版本和项目切换，区分临时影像。读取异常先重读，保存失败允许重试、备份或确认放弃。
 
 ## 0.60.0 弹窗操作反馈
 

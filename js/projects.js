@@ -30,9 +30,13 @@ async function db(table, key, value) {
 }
 async function cacheFrame(f) {
   try {
-    await db("cache", f.key, f);
+    const {temporary,...record}=f;
+    await db("cache", f.key, record);
+    delete f.temporary;
+    return true;
   } catch {
-    say("缓存空间不足，请导出项目");
+    f.temporary=true;
+    return false;
   }
 }
 async function restoreFrame(k) {
@@ -59,6 +63,7 @@ function snapshot() {
 }
 function persist() {
   if (!ready) return;
+  if(frames.some(f=>f.temporary)) return Promise.resolve(false);
   const s = snapshot(),
     key = pid;
   return db("projects", key, { ...s, pid: key, time: Date.now() }).then(()=>true,()=>{
@@ -78,6 +83,21 @@ function useProject(key) {
     localStorage.setItem(scope, pid);
   } catch {}
 }
+async function protectProject(){
+  if(!ready) return;
+  clearTimeout(saveTimer);
+  do {
+    for(const frame of frames.filter(f=>f.temporary)) await cacheFrame(frame);
+    if(await persist()) return;
+    if(confirm("当前项目未完整保存。确定重试保存，取消查看备份选项。")) continue;
+    if(confirm("是否先导出项目包？取消后可选择保留或放弃修改。")){
+      await exportPack(()=>true);
+      throw Error("已请求下载备份，请核对文件后再切换");
+    }
+    if(confirm("确定放弃未保存的修改并切换？取消将保留当前项目。")) return;
+    throw Error("已保留当前项目，请先备份");
+  } while(true);
+}
 async function switchProject(p) {
   const list = [];
   for (const f of p.frames) {
@@ -88,7 +108,7 @@ async function switchProject(p) {
       list.push({ ...hit, ...f });
     }
   }
-  await persist();
+  await protectProject();
   useProject(p.pid);
   design = p.design || {};
   showFrames(list, p.config);
@@ -100,8 +120,8 @@ async function switchProject(p) {
   if (current.grid) draft = { ...current };
   draw();
 }
-function openDownloads(list, config) {
-  persist();
+async function openDownloads(list, config) {
+  await protectProject();
   let prior;
   if (
     current?.grid &&
@@ -126,7 +146,7 @@ function openDownloads(list, config) {
         design[k] = list.findIndex((x) => x.id === prior[design[k]].id);
   }
   showFrames(list, config);
-  persist();
+  return persist();
 }
 function download(blob, name) {
   const a = document.createElement("a");
@@ -317,7 +337,7 @@ async function importFiles(input) {
     }
   }
   for (const f of list) await db("cache", f.key, f);
-  await persist();
+  await protectProject();
   useProject(crypto.randomUUID());
   design = {};
   showFrames(list, config);
