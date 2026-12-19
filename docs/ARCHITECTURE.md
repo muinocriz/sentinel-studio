@@ -1,10 +1,11 @@
 # 模块与数据流
 
-## 当前实现 · 0.76.0
+## 当前实现 · 0.77.0
 
 | 入口 | 职责 |
 |---|---|
 | index.html、sw.js | 页面、主题、版本号与子路径静态缓存 |
+| js/landsat.js、pan.js | Landsat 过境、临时签名、质量分类、反射率预览以及本地 B8 锐化 |
 | js/catalog.js、map.js、cdse.js、根目录 cdse-callback.html | 网格与预设、目录分页、地图回填、授权回调和原产品下载 |
 | js/batch.js、tiles.js、tile-worker.js | 过境队列、COG Range 调度、拼接、SCL 窗口缓存及质量统计 |
 | js/spectral.js、balance.js | 原始波段读取、NDVI、匀色和处理弹窗 |

@@ -234,7 +234,7 @@ async function exportPack(active) {
     new Blob([archive], {
       type: "application/zip",
     }),
-    "Sentinel-" + s.frames[0].date + ".s2proj.zip",
+    (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + s.frames[0].date + ".s2proj.zip",
   );
 }
 function unpack(bytes) {
@@ -301,6 +301,7 @@ async function localFrame(blob, f) {
       a.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_.:-]{1,256}$/.test(id)))
       throw Error("原始图幅标识无效，请检查项目包");
     frame.itemIds=a.slice();
+    if(isLand(frame))frame.tiles=a.join(" + ");
   }
   if (["catalog", "fast", "full"].includes(f.cloudMode)) frame.cloudMode = f.cloudMode;
   for (let k of ["cloud", "shadow", "coverage", "catalogCloud"])

@@ -70,9 +70,11 @@ function retryAfterMs(value) {
 async function fetchBlock(url, range, signal) {
   if (tileThread) return requestBlock(url.href, range);
   const host = new URL(url).host;
-  if(host===landHost)url=await signLand(new URL(url),signal);
+  const original=host===landHost?new URL(url):null;
+  let refreshed=false;
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
+    if(original)url=await signLand(original,signal);
     try {
       return await rangeControl.run(async () => {
         signal.throwIfAborted();
@@ -89,6 +91,7 @@ async function fetchBlock(url, range, signal) {
             const retryMs = retryAfterMs(r.headers.get("Retry-After"));
             await r.body?.cancel().catch(() => {});
             const error = Object.assign(Error("无法分段读取 HTTP " + status), { status, retryMs });
+            if(status===403&&original&&!refreshed)throw error;
             if (status === 403) {
               rangeControl.blocked.set(host, Date.now() + 60000);
               rangeControl.slow(1000, "HTTP 403：影像源暂停 60 秒");
@@ -110,6 +113,11 @@ async function fetchBlock(url, range, signal) {
     } catch (error) {
       signal.throwIfAborted();
       const status = error.status;
+      if(status===403&&original&&!refreshed){
+        refreshed=true;
+        if(landToken?.token && new URLSearchParams(landToken.token).get("sig")===url.searchParams.get("sig")) landToken=null;
+        continue;
+      }
       const transient = !status || status === 408 || status === 429 || status >= 500;
       if (!transient || attempt >= 2) throw error;
       rangeControl.retries++;

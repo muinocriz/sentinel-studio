@@ -95,7 +95,7 @@ const setupCDSE=(()=>{
     let job;
     function refresh(){
       const names=[...document.querySelectorAll('#hits input:checked')].flatMap(box=>
-        results[+box.value]?.tiles.map(it=>it.properties['s2:product_uri'])||[]);
+        results[+box.value]?.tiles.filter(it=>!it.land).map(it=>it.properties['s2:product_uri'])||[]);
       select.replaceChildren(...names.map(name=>new Option(name,name)));
     }
     $('hits').addEventListener('change',refresh);

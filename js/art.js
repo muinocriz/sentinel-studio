@@ -162,7 +162,7 @@ function layout() {
   return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
 }
 function artwork(preview = false) {
-  const history=$("landExport")?.value==="history";
+  const history=!!$("landExport")?.dataset.pitch&&$("landExport").value==="history";
   const commonStep=Number($("landExport")?.dataset.pitch);
   const skipAI=history||$("exportAI")?.dataset.original==="1";
   const video = videoProfile();
@@ -471,7 +471,7 @@ async function prepareExportAI(indices,onReady=()=>{}) {
   }
   return onReady();
 }
-// Grid dimensions are metres. One output pixel per 5 m, even for video codecs.
+// Working dimensions in metres. Round the selected footprint to even pixels.
 function updateEnhancedSize() {
   const size = $("size"), option = size.options[0];
   if (!option.dataset.auto) return;

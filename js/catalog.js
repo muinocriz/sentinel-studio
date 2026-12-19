@@ -99,7 +99,7 @@ function area() {
     .toISOString().slice(0, 10);
   modal(
     "查询历史影像",
-    `<div class="row"><label>数据源<select id="sensor"><option value="s2">Sentinel-2 · 10 m</option><option value="land">Landsat 4–9（无 6）· 30 m</option></select></label><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
+    `<div class="row"><label>数据源<select id="sensor"><option value="s2">Sentinel-2 · 10 m</option><option value="land">Landsat 4/5/7/8/9· 30 m</option></select></label><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
     "查询目录",
     search,
   );
@@ -267,7 +267,7 @@ async function catalogPage(url,signal){
       const response=await fetch(url,{signal:ctrl.signal});
       if(!response.ok){
         const status=response.status;
-        throw Object.assign(Error("目录 HTTP "+status),{permanent:status<500 && status!==408});
+        throw Object.assign(Error("目录 HTTP "+status),{permanent:status<500 && status!==408 && status!==429});
       }
       const data=await response.json();
       if(!Array.isArray(data.features)) throw Error("目录返回格式异常");
@@ -352,7 +352,10 @@ async function search() {
       start = last + 1;
     }
     if (ctrl.signal.aborted) return;
-    results = (sensor==="land"?landRows(all):group(all)).filter(
+    const grouped=sensor==="land"?landRows(all):group(all);
+    if(sensor==="land"&&all.length&&!grouped.length)
+      throw Error("目录有记录，但未找到兼容的四波段与 QA_PIXEL 资产，请检查数据源");
+    results = grouped.filter(
       (r) =>
         r.cloud <= cloud &&
         (!months.length || months.includes(+r.date.slice(5, 7))),
@@ -386,7 +389,7 @@ async function search() {
       label.append(
         r.date +
           " · " +
-          (isLand(r)?r.id.split("_")[0]:r.id.slice(0,3)) +
+          satelliteLabel(r) +
           " · " +
           r.tiles.length +
           " 幅 · " +

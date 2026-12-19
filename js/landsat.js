@@ -2,16 +2,21 @@
 const landsatAPI='https://planetarycomputer.microsoft.com/api';
 const landsatCatalog=landsatAPI+'/stac/v1/collections/landsat-c2-l2/items';
 const isLand=f=>/^L[45789]_C2_/.test(f?.id);
+const satelliteLabel=f=>isLand(f)?'Landsat '+f.id[1]:f.id.slice(0,3);
 const sceneName=t=>t.land?t.id:t.properties['s2:product_uri'].split('_')[5];
 function landRows(items){
   const passes=new Map();
   for(const it of items){
-    const p=it.properties, sat=/^landsat-([45789])$/i.exec(p.platform)?.[1];
-    const a=it.assets, path=p['landsat:wrs_path'], time=Date.parse(p.datetime);
-    if(!sat||!path||!Number.isFinite(time)||!/^L[CTE]0[45789]_L2/.test(it.id)) continue;
+    const p=it.properties;
+    const match=/^L[CTE]0([45789])_L2(?:SP|SR)_(\d{3})\d{3}_\d{8}(?:_[A-Z0-9]+)*$/.exec(it.id);
+    if(!match)continue;
+    const sat=match[1];
+    const a=it.assets, path=match[2], time=Date.parse(p.datetime);
+    if(!a||!Number.isFinite(time))continue;
     const nir=a.nir08||a.nir;
     if(![a.red,a.green,a.blue,nir,a.qa_pixel].every(b=>b?.href)) continue;
-    const epsg=p['proj:epsg']||Number(p['proj:code']?.split(':')[1]);
+    const epsg=Number(p['proj:epsg']||p['proj:code']?.split(':')[1]||
+      a.red['proj:epsg']||a.red['proj:code']?.split(':')[1]);
     const date=new Date(time+28800000).toISOString().slice(0,10);
     const id='L'+sat+'_C2_'+date.replaceAll('-','')+'_P'+path;
     const row=passes.get(id)||{id,date,cloud:0,tiles:[]};

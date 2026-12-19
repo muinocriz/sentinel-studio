@@ -52,7 +52,7 @@ function undo() {
 function review() {
   modal(
     "批量复核",
-    '<p>按取景范围内的 SCL 估计筛选。未知质量和锁定帧不会自动勾选，回收站保留文件。</p><div class="row"><label>区域云量上限 %<input id="qc" type="number" min="0" max="100" value="5"></label><label>云影上限 %<input id="qs" type="number" min="0" max="100" value="3"></label></div><div class="row"><select id="qfilter"><option>全部素材</option><option>仅超标</option><option>质量未知</option><option>回收站</option><option>已排除</option></select><button id="selectAll">切换当前筛选全选</button></div><button id="autoPick">重新按规则选择</button><div id="quality"></div><div class="line"><small id="qn"></small><select id="decision"><option value="off">排除选中</option><option value="keep">恢复选中</option><option value="lock">锁定保留</option><option value="unlock">取消锁定</option><option value="trash">移入回收站</option></select></div>',
+    '<p>按取景范围内的 SCL 或 QA_PIXEL 估计筛选。未知质量和锁定帧不会自动勾选，回收站保留文件。</p><div class="row"><label>区域云量上限 %<input id="qc" type="number" min="0" max="100" value="5"></label><label>云影上限 %<input id="qs" type="number" min="0" max="100" value="3"></label></div><div class="row"><select id="qfilter"><option>全部素材</option><option>仅超标</option><option>质量未知</option><option>回收站</option><option>已排除</option></select><button id="selectAll">切换当前筛选全选</button></div><button id="autoPick">重新按规则选择</button><div id="quality"></div><div class="line"><small id="qn"></small><select id="decision"><option value="off">排除选中</option><option value="keep">恢复选中</option><option value="lock">锁定保留</option><option value="unlock">取消锁定</option><option value="trash">移入回收站</option></select></div>',
     "应用",
     () => {
       const a=chosen();

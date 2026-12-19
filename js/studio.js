@@ -81,7 +81,7 @@ function draw() {
     visibleFrames()
       .map(
         (i) =>
-          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${date(i)} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${date(i)}</time><small>${frames[i].id.slice(0, 3)} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${date(i)} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${date(i)}</time><small>${satelliteLabel(frames[i])} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
@@ -92,8 +92,8 @@ function draw() {
     '<div class="gap">' +
     (mode === 0
       ? stat("拍摄日期", date(now)) +
-        stat("卫星", frames[now].id.slice(0, 3)) +
-        stat("源图幅", frames[now].tiles) +
+        stat("卫星", satelliteLabel(frames[now])) +
+        stat("源图幅", isLand(frames[now])&&frames[now].itemIds ? frames[now].itemIds.map(id=>id.split("_")[2]).join(" + ") : frames[now].tiles) +
         (frames[now].cloudMode === "catalog"
           ? stat("图幅最大云量", Number.isFinite(frames[now].catalogCloud)
               ? frames[now].catalogCloud.toFixed(1) + "%" : "未知")
