@@ -297,11 +297,12 @@ function dialogTask({locked=false, freeze=false}={}) {
     el=>!el.disabled && el!==back && el!==x && el!==done) : [];
   const block=e=>e.preventDefault();
   if(locked) dlg.addEventListener("cancel",block);
+  else dlg.preventExit=()=>!confirm("停止当前任务并关闭？已完成的处理结果会保留，未完成的部分需要重新执行。");
   fields.forEach(el=>el.disabled=true);
   x.disabled=locked;
   done.hidden=true;
   back.hidden=locked;
-  back.textContent="取消任务";
+  back.textContent="停止任务";
   ok.classList.add("pri");
   ok.disabled=true;
   ok.textContent="处理中…";
@@ -310,6 +311,7 @@ function dialogTask({locked=false, freeze=false}={}) {
     dlg.removeEventListener("cancel",block);
     fields.forEach(el=>el.disabled=false);
     if(!active()) return;
+    dlg.preventExit=null;
     x.disabled=ok.disabled=false;
     note.hidden=!message;
     note.textContent=message;

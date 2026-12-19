@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.65.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.66.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.66.0 · 长任务退出确认，项目列表可重读，拒绝混选归档
+
+长任务退出确认，项目列表可重读，拒绝混选归档。区分空列表与读取错误，防止多包或图片被静默忽略。
 
 ## 0.65.0 · 批量超清精准重试和临时结果另存，匀色保留失败摘要
 

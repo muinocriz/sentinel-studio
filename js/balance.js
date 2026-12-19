@@ -140,7 +140,7 @@ function openBalance(){
           status.textContent=summary+' · 跳过 '+failures.length+' 帧：'+failures.join('，');
           return {summary:status.textContent,warning:true,repeat:'重新匀色'};
         }
-        closeDlg();
+        $('dlg').close();
         say(summary);
       }finally{
         if(next!==balanceResults.get(scope)?.images) next.forEach(url=>URL.revokeObjectURL(url));

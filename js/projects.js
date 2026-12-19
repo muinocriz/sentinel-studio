@@ -278,7 +278,10 @@ async function importFiles(input) {
   let list = [],
     s = {},
     config = { title: "本地影像", city: 0 };
-  if (chosen[0].name.endsWith(".zip")) {
+  const archives=chosen.filter(f=>/\.zip$/i.test(f.name));
+  if(archives.length && chosen.length!==1) throw Error("请单独导入一个项目包，不能混选图片或多个 ZIP");
+  if(!archives.length && chosen.some(f=>! /\.(jpe?g|png|tiff?)$/i.test(f.name))) throw Error("仅支持 JPG、PNG、RGB TIFF 或单个项目 ZIP");
+  if (archives.length) {
     const { files, p } = unpack(new Uint8Array(await chosen[0].arrayBuffer()));
     s = p;
     for (const f of p.frames) {
@@ -361,7 +364,7 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本浏览器自动保存。项目包包含原片，不含 AI 版本。清理网站数据前请另存增强 PNG。</p><label>最近项目<select id="recent"></select></label><button id="reopen">打开选中项目</button><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="note" id="packNote">完整包包括当前素材与收藏、排除和播放设置。</div>',
+    '<p>本浏览器自动保存。项目包包含原片，不含 AI 版本。清理网站数据前请另存增强 PNG。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="note" id="packNote">完整包包括当前素材与收藏、排除和播放设置。</div>',
     "导出完整包",
     () => run(exportPack),
   );
@@ -397,9 +400,23 @@ async function project() {
     }
   }
   files.onchange=()=>{ if(files.files.length) run(()=>importFiles(files),"已导入"); };
+  const state=$("listState"), retry=$("retryList");
+  retry.onclick=readList;
   await persist();
-  const rows = await db("projects", null).catch(() => []);
-  if (!msg.isConnected) return;
+  await readList();
+  async function readList(){
+    state.textContent="正在读取项目…";
+    retry.hidden=true;
+    let rows;
+    try { rows=await db("projects",null); }
+    catch(error){
+      state.textContent="项目列表读取失败，请检查浏览器存储权限。"+error.message;
+      retry.hidden=false;
+      return;
+    }
+    if(!msg.isConnected || !$("dlg").open) return;
+    state.textContent=rows.length?"共 "+rows.length+" 个项目":"尚无本机项目";
+    recent.replaceChildren();
   rows
     .sort((a, b) => b.time - a.time)
     .forEach((p, i) =>
@@ -411,6 +428,7 @@ async function project() {
     await switchProject(p);
     return {title:p.title,count:p.frames.length};
   },"已打开");
+  }
 }
 async function boot() {
   try {
