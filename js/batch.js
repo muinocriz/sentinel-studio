@@ -53,7 +53,7 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="finish">打开成功帧</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button><button hidden id="finish">打开成功帧</button>';
   if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
     $("cloudMode").value = current.cloudMode || "full";
   if (current?.frameFormat === "png") $("frameFormat").value = "png";
@@ -62,10 +62,28 @@ function batchUI() {
       on = a.some((e) => !e.checked);
     a.forEach((e) => (e.checked = on));
   };
-  $("load").onclick = downloadRows;
+  $("load").onclick = ()=>downloadRows();
+  for(const id of ["width","cloudMode","frameFormat"]) $(id).addEventListener("change",()=>{
+    $("retryRows").hidden=$("finish").hidden=true;
+    $("progress").textContent="配置已变更，请重新取图";
+  });
 }
 $("dlg").addEventListener("close", () => queue?.abort());
 const memory = new Map();
+let memoryBytes=0;
+function rememberFrame(key,frame){
+  if(memory.has(key)){
+    memoryBytes-=memory.get(key).blob.size;
+    memory.delete(key);
+  }
+  memory.set(key,frame);
+  memoryBytes+=frame.blob.size;
+  while(memoryBytes>128*1024*1024 || memory.size>256){
+    const first=memory.keys().next().value;
+    memoryBytes-=memory.get(first).blob.size;
+    memory.delete(first);
+  }
+}
 function downloadBudget(profile, grid, width) {
   const presets = { safe: [2, 6], auto: [6, 16], fast: [8, 24], max: [12, 32] };
   let [frames, requests] = presets[profile] || presets.auto;
@@ -88,12 +106,12 @@ function downloadETA(seconds) {
   const s = Math.max(0, Math.ceil(seconds));
   return s < 60 ? s + " 秒" : Math.ceil(s / 60) + " 分钟";
 }
-async function downloadRows() {
+async function downloadRows(retry=null) {
   if (queue) {
     queue.abort();
     return;
   }
-  const rows = [...document.querySelectorAll("#hits input:checked")].map(
+  const rows = retry?.failed || [...document.querySelectorAll("#hits input:checked")].map(
     (e) => results[e.value],
   );
   if (!rows.length) {
@@ -102,7 +120,7 @@ async function downloadRows() {
   }
   const ctrl = (queue = new AbortController()),
     config = { ...draft, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
-    list = [],
+    list = [], failed=[],
     errors = [],
     progress = $("progress");
   const fields = [
@@ -110,7 +128,7 @@ async function downloadRows() {
   ];
   fields.forEach((e) => (e.disabled = true));
   $("load").textContent = "停止";
-  $("finish").hidden = true;
+  $("retryRows").hidden=$("finish").hidden = true;
   const budget = downloadBudget($("downloadSpeed").value, config.grid, config.width);
   const initial = Math.min(budget.requests, budget.requests <= 8 ? budget.requests : 12);
   if (rangeControl.cooldown <= Date.now()) rangeControl.setLimit(initial);
@@ -161,10 +179,11 @@ async function downloadRows() {
         if(frame.temporary) await cacheFrame(frame);
         cached++;
       }
-      memory.set(key, frame);
+      rememberFrame(key,frame);
       list.push(frame);
     } catch (e) {
       if (ctrl.signal.aborted) return;
+      failed.push(row);
       errors.push(row.date + " " + e.message);
     }
   }
@@ -216,7 +235,9 @@ async function downloadRows() {
     pump();
   });
   rangeControl.setLimit(Math.min(8, rangeControl.limit));
-  const order = new Map(rows.map((row, i) => [row.id, i]));
+  const original=retry?.original||rows;
+  if(retry) list.push(...retry.previous);
+  const order = new Map(original.map((row, i) => [row.id, i]));
   list.sort((a, b) => order.get(a.id) - order.get(b.id));
   queue = null;
   if (!progress.isConnected) return;
@@ -231,6 +252,11 @@ async function downloadRows() {
     " · 已持久化 "+list.filter(f=>!f.temporary).length+" · 仅本次会话 "+list.filter(f=>f.temporary).length+" · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
     " MiB · 重试 " + (rangeControl.retries - baseRetries) + " 次。" +
     (lastWarning ? lastWarning + "。" : "") + errors.join("；");
+  if(failed.length){
+    $("retryRows").hidden=false;
+    $("retryRows").textContent="仅重试失败 "+failed.length+" 张";
+    $("retryRows").onclick=()=>downloadRows({failed,previous:list,original});
+  }
   if (list.length) {
     $("finish").hidden = false;
     $("finish").onclick = async () => {

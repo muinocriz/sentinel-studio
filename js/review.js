@@ -52,12 +52,13 @@ function undo() {
 function review() {
   modal(
     "批量复核",
-    '<p>按取景范围内的 SCL 估计筛选。未知质量和锁定帧不会自动勾选，回收站保留文件。</p><div class="row"><label>区域云量上限 %<input id="qc" type="number" min="0" max="100" value="5"></label><label>云影上限 %<input id="qs" type="number" min="0" max="100" value="3"></label></div><div class="row"><select id="qfilter"><option>全部素材</option><option>仅超标</option><option>质量未知</option><option>回收站</option><option>已排除</option></select><button id="selectAll">切换全选</button></div><div id="quality"></div><div class="line"><small id="qn"></small><select id="decision"><option value="off">排除选中</option><option value="keep">恢复选中</option><option value="lock">锁定保留</option><option value="unlock">取消锁定</option><option value="trash">移入回收站</option></select></div>',
+    '<p>按取景范围内的 SCL 估计筛选。未知质量和锁定帧不会自动勾选，回收站保留文件。</p><div class="row"><label>区域云量上限 %<input id="qc" type="number" min="0" max="100" value="5"></label><label>云影上限 %<input id="qs" type="number" min="0" max="100" value="3"></label></div><div class="row"><select id="qfilter"><option>全部素材</option><option>仅超标</option><option>质量未知</option><option>回收站</option><option>已排除</option></select><button id="selectAll">切换当前筛选全选</button></div><button id="autoPick">重新按规则选择</button><div id="quality"></div><div class="line"><small id="qn"></small><select id="decision"><option value="off">排除选中</option><option value="keep">恢复选中</option><option value="lock">锁定保留</option><option value="unlock">取消锁定</option><option value="trash">移入回收站</option></select></div>',
     "应用",
     () => {
-      const a = [...$("quality").querySelectorAll(":checked")].map(
-        (e) => +e.value,
-      );
+      const a=chosen();
+      if(!picks().length && !$("quality").textContent) return;
+      const hidden=a.length-picks().filter(x=>x.checked).length;
+      if(hidden && !confirm("还包括筛选外的 "+hidden+" 张，确认处理全部 "+a.length+" 张？")) return;
       if (!a.length) {
         $("qn").textContent = "请至少勾选一张";
         return;
@@ -67,13 +68,19 @@ function review() {
       say("已处理 "+a.length+" 张，可撤销");
     },
   );
+  const manual=new Map();
+  function chosen(){
+    const c=$("qc").valueAsNumber,s=$("qs").valueAsNumber;
+    return ids.filter(i=>manual.get(i)??(frames[i].cloud!=null &&
+      (frames[i].cloud>c || frames[i].shadow>s) && !off.has(i) && !frames[i].locked));
+  }
   const picks = () => [...$("quality").querySelectorAll("input")];
   function count() {
     $("qn").textContent =
       "已勾选 " +
       picks().filter((x) => x.checked).length +
       " / " +
-      picks().length;
+      picks().length+"（本页） · 全部 "+chosen().length+" 张";
   }
   function rebuild() {
     const c = $("qc").valueAsNumber,
@@ -84,6 +91,7 @@ function review() {
       return;
     }
     const set = $("qfilter").selectedIndex;
+    const selected=new Set(chosen());
     $("quality").innerHTML =
       ids
         .map((i) => {
@@ -91,18 +99,19 @@ function review() {
             unknown = f.cloud == null,
             bad = !unknown && (f.cloud > c || f.shadow > s);
           if (![true, bad, unknown, f.trash, off.has(i)][set]) return "";
-          return `<label class="row"><input type="checkbox" value="${i}" ${bad && !off.has(i) && !f.locked ? "checked" : ""}><img loading="lazy" width="45" height="55" style="object-fit:cover" src="${photos[i]}"><span>${date(i)} · ${f.trash ? "回收站" : off.has(i) ? "已排除" : f.locked ? "锁定" : bad ? "超标" : "入选"}<br><small>${unknown ? (f.cloudMode === "catalog" && Number.isFinite(f.catalogCloud) ? "图幅最大云量 " + f.catalogCloud.toFixed(1) + "% · 区域未知" : "质量未知") : (f.cloudMode === "fast" ? "快速估算云 " : "云 ") + f.cloud.toFixed(1) + "% · 云影 " + f.shadow.toFixed(1) + "%"}</small></span></label>`;
+          return `<label class="row"><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""}><img loading="lazy" width="45" height="55" style="object-fit:cover" src="${photos[i]}"><span>${date(i)} · ${f.trash ? "回收站" : off.has(i) ? "已排除" : f.locked ? "锁定" : bad ? "超标" : "入选"}<br><small>${unknown ? (f.cloudMode === "catalog" && Number.isFinite(f.catalogCloud) ? "图幅最大云量 " + f.catalogCloud.toFixed(1) + "% · 区域未知" : "质量未知") : (f.cloudMode === "fast" ? "快速估算云 " : "云 ") + f.cloud.toFixed(1) + "% · 云影 " + f.shadow.toFixed(1) + "%"}</small></span></label>`;
         })
         .join("") || "<p>此筛选无素材</p>";
     count();
   }
   $("qfilter").onchange = rebuild;
   $("qc").oninput = $("qs").oninput = rebuild;
-  $("quality").onchange = count;
+  $("quality").onchange = e=>{manual.set(+e.target.value,e.target.checked);count();};
+  $("autoPick").onclick=()=>{manual.clear();rebuild();};
   $("selectAll").onclick = () => {
     const list = picks(),
       on = list.some((x) => !x.checked);
-    list.forEach((x) => (x.checked = on));
+    list.forEach(x=>{x.checked=on;manual.set(+x.value,on);});
     count();
   };
   rebuild();
