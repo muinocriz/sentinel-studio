@@ -127,7 +127,7 @@ async function fetchBlock(url, range, signal) {
 }
 
 // Transfer buffers without copying. A failed worker startup falls back locally.
-function runTileWorker(row, g, width, signal, mode) {
+function runTileWorker(row, g, width, signal, mode, format = 'jpeg') {
   return new Promise((resolve, reject) => {
     let worker;
     try {
@@ -164,7 +164,7 @@ function runTileWorker(row, g, width, signal, mode) {
       }
     };
     try {
-      worker.postMessage({ row, g, width, mode });
+      worker.postMessage({ row, g, width, mode, format });
     } catch {
       finish(null);
     }
@@ -306,18 +306,18 @@ async function windowData(asset, bounds, spacing, signal, cacheKey=null) {
   }
   return rasterReader(raster);
 }
-async function mosaic(row, g, width, parent, mode = 'full') {
+async function mosaic(row, g, width, parent, mode = 'full', format = 'jpeg') {
   const job = new AbortController();
   const stopJob = () => job.abort();
   parent.throwIfAborted();
   parent.addEventListener("abort", stopJob);
   try {
     if (typeof Worker === "function" && typeof OffscreenCanvas === "function") {
-      const frame = await runTileWorker(row, g, width, job.signal, mode);
+      const frame = await runTileWorker(row, g, width, job.signal, mode, format);
       if (frame) return frame;
     }
     job.signal.throwIfAborted();
-    return await renderFrame(row, g, width, job.signal, mode);
+    return await renderFrame(row, g, width, job.signal, mode, format);
   } finally {
     parent.removeEventListener("abort", stopJob);
     stopJob();
@@ -354,7 +354,7 @@ function planTiles(tiles,g){
   return plan;
 }
 
-async function renderFrame(row, g, width, signal, mode) {
+async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
   const step = Math.max(10, g.w / width, g.h / 2160),
     w = Math.round(g.w / step),
     h = Math.round(g.h / step);
@@ -439,10 +439,11 @@ async function renderFrame(row, g, width, signal, mode) {
   if (coverage < 98)
     throw Error("有效覆盖 " + coverage.toFixed(1) + "% 低于 98%");
   ctx.putImageData(img, 0, 0);
+  const type = format === 'png' ? 'image/png' : 'image/jpeg';
   const blob = tileThread
-    ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.94 })
-    : await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.94));
-  if (!blob) throw Error("浏览器无法生成图像");
+    ? await canvas.convertToBlob({ type, quality: 0.94 })
+    : await new Promise((r) => canvas.toBlob(r, type, 0.94));
+  if (!blob || blob.type !== type) throw Error("浏览器无法生成图像");
   return {
     id: row.id,
     itemIds: plan.map(({it}) => it.id),

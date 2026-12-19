@@ -106,6 +106,7 @@ function openDownloads(list, config) {
     current?.grid &&
     JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
     (current.cloudMode || 'full') === config.cloudMode &&
+    (current.frameFormat || "jpeg") === config.frameFormat &&
     current.width === config.width
   ) {
     const combined = new Map(
@@ -138,7 +139,13 @@ async function hash(bytes) {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+function frameExtension(bytes) {
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "jpg";
+  if ([137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)) return "png";
+  throw Error("项目图片格式不支持，请使用 JPEG 或 PNG");
+}
 async function exportPack() {
+  const counts = new Map();
   const s = snapshot(),
     entries = {},
     sources = frames.slice();
@@ -150,12 +157,17 @@ async function exportPack() {
     if (size > 256 * 1024 ** 2)
       throw Error("本版单包上限 256 MiB，请分项目保存");
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    f.file = "frames/" + i + ".img";
+    const day = f.date.replaceAll("-", "");
+    if (!/^\d{8}$/.test(day)) throw Error("影像日期无效");
+    const n = (counts.get(day) || 0) + 1;
+    counts.set(day, n);
+    f.file = "frames/" + day + (n > 1 ? "_" + n : "") + "." + frameExtension(bytes);
     f.sha256 = await hash(bytes);
     delete f.url;
     delete f.key;
     entries[f.file] = bytes;
   }
+  s.schemaVersion = 2;
   entries["project.json"] = fflate.strToU8(JSON.stringify(s));
   download(
     new Blob([fflate.zipSync(entries, { level: 0 })], {
@@ -172,7 +184,7 @@ function unpack(bytes) {
     filter(f) {
       if (
         f.compression !== 0 ||
-        !/^(project\.json|frames\/\d+\.img)$/.test(f.name) ||
+        !/^(project\.json|frames\/(?:\d+\.img|\d{8}(?:_\d+)?\.(?:jpg|png)))$/.test(f.name) ||
         seen.has(f.name) ||
         f.originalSize !== f.size ||
         seen.size > 2000
@@ -185,8 +197,15 @@ function unpack(bytes) {
     },
   });
   const p = JSON.parse(fflate.strFromU8(files["project.json"]));
-  if (p.schemaVersion !== 1 || !Array.isArray(p.frames) || !p.frames.length)
+  if (![1, 2].includes(p.schemaVersion) || !Array.isArray(p.frames) || !p.frames.length)
     throw Error("项目版本无效");
+  const path = p.schemaVersion === 1 ? /^frames\/\d+\.img$/ : /^frames\/\d{8}(?:_\d+)?\.(jpg|png)$/;
+  for (const f of p.frames) {
+    if (typeof f?.file !== "string" || !path.test(f.file) || !seen.delete(f.file))
+      throw Error("项目图片路径无效或重复");
+    if (p.schemaVersion === 2 && !f.file.endsWith("." + frameExtension(files[f.file])))
+      throw Error("图片格式与扩展名不符");
+  }
   return { files, p };
 }
 async function localFrame(blob, f) {

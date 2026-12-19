@@ -53,9 +53,10 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="finish">打开成功帧</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过 SCL）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="finish">打开成功帧</button>';
   if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
     $("cloudMode").value = current.cloudMode || "full";
+  if (current?.frameFormat === "png") $("frameFormat").value = "png";
   $("all").onclick = () => {
     let a = [...document.querySelectorAll("#hits input")],
       on = a.some((e) => !e.checked);
@@ -100,7 +101,7 @@ async function downloadRows() {
     return;
   }
   const ctrl = (queue = new AbortController()),
-    config = { ...draft, width: +$("width").value, cloudMode: $("cloudMode").value },
+    config = { ...draft, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
     list = [],
     errors = [],
     progress = $("progress");
@@ -135,6 +136,7 @@ async function downloadRows() {
   }
   async function take(row) {
     const key = JSON.stringify([
+      ...(config.frameFormat === "png" ? ["png"] : []),
       ...(config.cloudMode === 'full' ? [] : [config.cloudMode]),
       config.grid,
       config.width,
@@ -143,6 +145,7 @@ async function downloadRows() {
     try {
       let frame =
         (current?.width === config.width &&
+          (current.frameFormat || "jpeg") === config.frameFormat &&
           (current.cloudMode || 'full') === config.cloudMode &&
           JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
           frames.find((f) => f.id === row.id)) ||
@@ -150,7 +153,7 @@ async function downloadRows() {
         (await window.restoreFrame?.(key));
       ctrl.signal.throwIfAborted();
       if (!frame) {
-        frame = await mosaic(row, config.grid, config.width, ctrl.signal, config.cloudMode);
+        frame = await mosaic(row, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
         frame.key = key;
         await window.cacheFrame?.(frame);
         networkDone++;

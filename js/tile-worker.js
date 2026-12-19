@@ -28,8 +28,8 @@ self.onmessage = async ({ data }) => {
     return;
   }
   try {
-    const { row, g, width, mode } = data;
-    const frame = await renderFrame(row, g, width, new AbortController().signal, mode);
+    const { row, g, width, mode, format } = data;
+    const frame = await renderFrame(row, g, width, new AbortController().signal, mode, format);
     postMessage({ frame });
   } catch (e) {
     postMessage({ error: e.message || String(e) });
