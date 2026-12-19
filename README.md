@@ -1,8 +1,14 @@
 # Sentinel Studio · 哨兵二号影像工坊
 
-**v0.57.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.71.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
+
+## 版本与保存
+
+当前版本以工作台版本号和 [更新日志](CHANGELOG.md) 为准。下方带版本号的章节记录历史改动。0.61–0.71 的浏览器验收由用户执行，参见 [验收清单](docs/QA.md)。
+
+兴趣区域下方显示项目保存状态。含临时影像时请先导出备份，项目包不含 AI 版本。查询下载可收起详情，仍为模态窗口。停止后可继续取未完成项。批量复核跨筛选保留人工选择，应用时核对总数。导出前的画布占用估算不含解码及编码峰值。
 
 ## 快速开始
 

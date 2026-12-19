@@ -16,10 +16,10 @@ function videoDialog() {
     "延时视频 · " + selected.length + " 张",
     '<label>标题<input id="headline" maxlength="80"></label><div class="row">' +
       sizes() +
-      '<label>每秒图片数<input id="speed" type="number" min="1" max="15" value="4"></label></div><div class="row"><label>首帧延长（秒）<input id="lead" type="number" min="0" max="10" value="0"></label><label>末帧延长（秒）<input id="tail" type="number" min="0" max="10" value="1"></label></div><label>导出<select id="container"><option>MP4 · H.264</option><option>WebM · VP9</option><option>JPEG 序列 ZIP</option></select></label>' + exportLayers() + '<small id="fontState" role="status"></small><div class="note" id="estimate"></div><p id="encoding">按拍摄时间等时播放，观测间隔可能不同。关闭将取消。</p>',
+      '<label>每秒图片数<input id="speed" type="number" min="1" max="15" value="4"></label></div><div class="row"><label>首帧延长（秒）<input id="lead" type="number" min="0" max="10" value="0"></label><label>末帧延长（秒）<input id="tail" type="number" min="0" max="10" value="1"></label></div><label>导出<select id="container"><option>MP4 · H.264</option><option>WebM · VP9</option><option>JPEG 序列 ZIP</option></select></label>' + exportLayers() + '<small id="fontState" role="status"></small><div class="note" id="estimate" role="status"></div><p id="encoding">按拍摄时间等时播放，观测间隔可能不同。关闭将取消。</p>',
     "生成并下载",
     async () => {
-      if(!outputBudget(true)) return;
+      if(!update() || !outputBudget(true)) return;
       const stem = workExportStem(),
         msg = $("encoding"),
         ctl = new AbortController();
@@ -28,7 +28,7 @@ function videoDialog() {
       let receipt;
       let writer;
       try {
-        const { rate, lead, tail } = opts();
+        const { rate, lead, tail } = $("container").selectedIndex===2 ? {rate:1,lead:0,tail:0} : opts();
         if (
           !Number.isInteger(rate) ||
           rate < 1 ||
@@ -120,13 +120,25 @@ function videoDialog() {
   function update() {
     updateVideoControls();
     const { rate, lead, tail } = opts();
-    $("estimate").textContent =
+    const estimate=$("estimate");
+    const sequence=$("container").selectedIndex===2;
+    for(const id of ["speed","lead","tail"]) $(id).disabled=sequence;
+    if(sequence){
+      estimate.textContent="JPEG 序列 · "+selected.length+" 张，不使用播放速度和首尾停留时间";
+      return true;
+    }
+    if(!Number.isInteger(rate)||rate<1||rate>15||![lead,tail].every(v=>Number.isFinite(v)&&v>=0&&v<=10)){
+      estimate.textContent="每秒图片数须为 1–15 的整数，首尾延长各为 0–10 秒，请补全有效值";
+      return false;
+    }
+    estimate.textContent =
       "时长约 " +
       (selected.length / rate + lead + tail).toFixed(2) +
       " 秒 · 30 fps · " +
       date(selected[0]) +
       " 至 " +
       date(selected.at(-1));
+    return true;
   }
   $("dlg").oninput = update;
   update();

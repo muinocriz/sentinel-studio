@@ -1,6 +1,6 @@
 # 模块与数据流
 
-## 当前实现 · 0.40.0
+## 当前实现 · 0.71.0
 
 | 入口 | 职责 |
 |---|---|
@@ -11,9 +11,11 @@
 | js/hd.js、hd-region.js、hd-raster.js、hd-worker.js | 会话、选区与资源估算、条带读写和 WebGPU 推理 |
 | tools/export_sen2sr.py、models/ | 离线转换脚本和部署用 ONNX，浏览器无需 Python |
 | js/ai-versions.js、viewport.js | AI 本机版本、叠加、对照窗口、平移缩放及旋转 |
-| js/studio.js、review.js、projects.js | 工作台、复核、项目恢复及 ZIP 交换 |
+| js/studio.js、review.js、projects.js、archive-worker.js | 工作台、复核、项目恢复及 ZIP 交换 |
 | js/framing.js、osm.js | 单幅归一化选区、现况路网与地标投影及合成 |
 | js/art.js、video.js | 图文、分屏、画布合成和视频编码 |
+
+取图的会话缓存最多保留 128 MiB 压缩影像或 256 条，当前项目、正在处理的队列与持久化缓存独立持有数据。归档在主线程逐帧校验后将字节移交独立 Worker 生成 STORE ZIP。AI 历史读取异常时必须先重读才能写入。
 
 ## 持久化边界
 
