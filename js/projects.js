@@ -166,7 +166,25 @@ function frameExtension(bytes) {
   if ([137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)) return "png";
   throw Error("项目图片格式不支持，请使用 JPEG 或 PNG");
 }
+const archiveURL=new URL("archive-worker.js",document.currentScript.src);
+function zipArchive(entries){
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker(archiveURL), dlg=$("dlg");
+    function finish(error,bytes){
+      dlg.removeEventListener("close",cancel);
+      worker.terminate();
+      if(error) reject(error); else resolve(bytes);
+    }
+    const cancel=()=>finish(new Error("打包已停止"));
+    dlg.addEventListener("close",cancel,{once:true});
+    worker.onmessage=({data})=>finish(data.error?Error(data.error):null,data.bytes);
+    worker.onerror=()=>finish(Error("打包线程异常，请重试"));
+    try{worker.postMessage(entries,Object.values(entries).map(v=>v.buffer));}
+    catch(error){finish(error);}
+  });
+}
 async function exportPack(active) {
+  const note=$("packNote");
   const counts = new Map();
   const s = snapshot(),
     entries = {},
@@ -174,6 +192,7 @@ async function exportPack(active) {
   let size = 0;
   for (const [i, f] of s.frames.entries()) {
     if(!active()) return;
+    if(note) note.textContent="读取并校验 "+(i+1)+" / "+sources.length;
     const blob =
       sources[i].blob || (await (await fetch(sources[i].url)).blob());
     size += blob.size;
@@ -193,8 +212,11 @@ async function exportPack(active) {
   s.schemaVersion = 2;
   entries["project.json"] = fflate.strToU8(JSON.stringify(s));
   if(!active()) return;
+  if(note) note.textContent="正在生成 ZIP…";
+  const archive=await zipArchive(entries);
+  if(!active()) return;
   return s.frames.length+" 张影像 · "+download(
-    new Blob([fflate.zipSync(entries, { level: 0 })], {
+    new Blob([archive], {
       type: "application/zip",
     }),
     "Sentinel-" + s.frames[0].date + ".s2proj.zip",

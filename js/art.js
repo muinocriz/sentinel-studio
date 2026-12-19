@@ -162,6 +162,7 @@ function layout() {
   return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
 }
 function artwork(preview = false) {
+  const skipAI=$("exportAI")?.dataset.original==="1";
   const video = videoProfile();
   const [width,height] = video ? [video.width,video.height] : $("size").value.split("x").map(Number);
   const scale = preview ? Math.min(1,1920/Math.max(width,height)) : 1;
@@ -181,7 +182,8 @@ function artwork(preview = false) {
   let ready;
   return {
     ink, canvas,
-    async render(indices, wipe, sequence) {
+    async render(indices, wipe, sequence, progress=()=>{}) {
+      progress("加载字体与画布…");
       await (ready ||= prepareExportFont());
       ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
@@ -214,6 +216,7 @@ function artwork(preview = false) {
           );
           continue;
         }
+        progress("渲染影像 "+(k+1)+" / "+indices.length);
         const img = await imageAt(i);
         const [sx,sy,sw,sh]=crop;
         const ratio=Math.min((cw-4)/(img.width*sw),(ch-4)/(img.height*sh));
@@ -224,7 +227,8 @@ function artwork(preview = false) {
         ctx.rect(left,topEdge,iw*sw,ih*sh);
         ctx.clip();
         ctx.drawImage(img,sx*img.width,sy*img.height,sw*img.width,sh*img.height,left,topEdge,iw*sw,ih*sh);
-        await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih,crop);
+        progress("合成影像与地图图层 "+(k+1)+" / "+indices.length);
+        if(!skipAI) await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih,crop);
         await osm.draw(ctx,left,topEdge,iw*sw,ih*sh,crop);
         ctx.restore();
         if (wipe) {
@@ -305,7 +309,11 @@ async function output() {
       try {
         const stem = workExportStem(),
           fmt = $("format").value;
-        const c = await artwork().render(indices);
+        const note=$("taskNote");
+        const progress=value=>{note.hidden=false;note.textContent=value;};
+        const c = await artwork().render(indices,null,null,progress);
+        if(!task.active()) return;
+        progress("正在编码 "+fmt+"…");
         const png = await canvasBlob(
           c,
           fmt === "JPG" ? "image/jpeg" : "image/png",
@@ -322,6 +330,7 @@ async function output() {
               )
               .join("\n\n"),
           ].join("\n\n");
+          progress("正在打包图文…");
           const bytes=new Uint8Array(await png.arrayBuffer());
           if(!task.active()) return;
           receipt=download(
@@ -394,11 +403,12 @@ async function output() {
     }
   }
   $("dlg").oninput = null;
-  if (!await prepareExportAI(indices)) return;
-  $("dlg").oninput = preview;
-  await preview();
+  await prepareExportAI(indices,async()=>{
+    $("dlg").oninput=preview;
+    await preview();
+  });
 }
-async function prepareExportAI(indices) {
+async function prepareExportAI(indices,onReady=()=>{}) {
   const button = $("ok"), status = $("exportAI");
   const selected = indices.filter(i => i !== undefined);
   button.disabled = true;
@@ -422,11 +432,25 @@ async function prepareExportAI(indices) {
       status.append(details);
     }
     button.disabled = false;
-    return true;
   } catch (error) {
-    status.textContent = error.message;
-    return false;
+    if(!button.isConnected || !$("dlg").open) return;
+    const retry=document.createElement("button"),base=document.createElement("button");
+    retry.textContent="重新读取 AI 版本";
+    base.textContent="本次不叠加 AI，继续导出";
+    retry.onclick=()=>{
+      status.textContent="正在重新读取…";
+      prepareExportAI(indices,onReady);
+    };
+    base.onclick=()=>{
+      status.dataset.original="1";
+      status.textContent="本次导出不叠加任何 AI 增强";
+      button.disabled=false;
+      onReady();
+    };
+    status.replaceChildren(error.message," ",retry,base);
+    return;
   }
+  return onReady();
 }
 // Grid dimensions are metres. One output pixel per 5 m, even for video codecs.
 function updateEnhancedSize() {

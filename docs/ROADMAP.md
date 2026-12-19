@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.66.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.67.0**，基准提交 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.67.0 · 项目包后台打包，图片显示阶段进度，AI 读取失败可恢复
+
+项目包后台打包，图片显示阶段进度，AI 读取失败可恢复。停止打包会终止独立线程，可重新读取增强版本或明确选择本次不叠加。
 
 ## 0.66.0 · 长任务退出确认，项目列表可重读，拒绝混选归档
 

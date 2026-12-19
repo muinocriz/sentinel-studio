@@ -1,7 +1,7 @@
 // Cache only this project's application files. Do not intercept imagery, tokens or maps.
 const root = self.registration.scope,
   prefix = "sentinel-studio:" + root,
-  cacheName = prefix + "0.66.0";
+  cacheName = prefix + "0.67.0";
 const paths = [
   "index.html",
   "vendor/leaflet.js",
@@ -24,7 +24,7 @@ const paths = [
     "osm", "framing", "art",
     "video",
     "review",
-    "projects",
+    "projects", "archive-worker",
   ].map((name) => "js/" + name + ".js"),
   "assets/S2B_MSIL2A_20250414T031519_N0511_R118.jpg",
   "assets/S2C_MSIL2A_20250419T031601_N0511_R118.jpg",
