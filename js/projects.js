@@ -61,19 +61,34 @@ function snapshot() {
     })),
   };
 }
-function persist() {
-  if (!ready) return;
-  if(frames.some(f=>f.temporary)) return Promise.resolve(false);
-  const s = snapshot(),
-    key = pid;
-  return db("projects", key, { ...s, pid: key, time: Date.now() }).then(()=>true,()=>{
-    say("自动保存失败，请导出项目");
+let saveRevision=0;
+function saveState(message,warning=false){
+  const state=$("saveState");
+  if(state.textContent!==message) state.textContent=message;
+  state.classList.toggle("attention",warning);
+}
+async function persist() {
+  if(!ready) return;
+  const rev=++saveRevision,key=pid;
+  if(frames.some(f=>f.temporary)){
+    saveState("含临时影像，未完整保存，请导出项目",true);
     return false;
-  });
+  }
+  saveState("正在保存项目…");
+  try{
+    await db("projects",key,{...snapshot(),pid:key,time:Date.now()});
+    if(key===pid && rev===saveRevision) saveState("项目已保存至本机");
+    return true;
+  }catch{
+    if(key===pid && rev===saveRevision) saveState("项目保存失败，请导出备份",true);
+    return false;
+  }
 }
 function scheduleSave() {
   if (!ready) return;
   clearTimeout(saveTimer);
+  saveRevision++;
+  if(!$("saveState").classList.contains("attention")) saveState("项目待保存");
   saveTimer = setTimeout(persist, 200);
 }
 window.addEventListener("pagehide", persist);

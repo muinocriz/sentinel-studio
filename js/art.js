@@ -303,6 +303,7 @@ async function output() {
     `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${seasonal ? "30 fps · 按日期各 0.5 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐四季后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
+      if(!outputBudget(true)) return;
       if(isMotion()) return exportMotion(indices,workExportStem(),$("format").value);
       const task=dialogTask({freeze:true});
       let receipt;
@@ -369,8 +370,8 @@ async function output() {
   async function preview() {
     const box = $("preview"),
       n = ++version;
-    updateVideoControls();
     updateEnhancedSize();
+    updateVideoControls();
     try {
       const moving = isMotion();
       animation = null;
@@ -431,6 +432,7 @@ async function prepareExportAI(indices,onReady=()=>{}) {
       details.append(summary, enhanced.map(date).join("、"));
       status.append(details);
     }
+    outputBudget();
     button.disabled = false;
   } catch (error) {
     if(!button.isConnected || !$("dlg").open) return;
@@ -486,8 +488,25 @@ function videoProfile() {
     fps: wipe ? 60 : 30, bitrate: rates[tier]*1000000,
   };
 }
+function outputBudget(ask=false){
+  const video=videoProfile();
+  const [w,h]=video?[video.width,video.height]:$("size").value.split("x").map(Number);
+  const sequence=$("container")?.selectedIndex===2;
+  const surfaces=video ? ($("container")?3:mode===2?7:4) : sequence?3:2;
+  const mib=Math.ceil(w*h*4*surfaces/1048576);
+  const box=$("budget");
+  const invalid=![w,h].every(v=>Number.isSafeInteger(v)&&v>0);
+  const risk=mib>=Math.min(512,(navigator.deviceMemory||4)*96)||Math.max(w,h)>8192;
+  box.textContent=invalid?"画幅无效，请调整比例":
+    (risk?"高负载 · ":"")+w+" × "+h+" px · 按 "+surfaces+" 个 RGBA 画布估算约 "+mib+
+    " MiB，不含解码、增强图层和编码开销"+(sequence?" · "+active().length+" 帧，JPEG 合计上限 256 MiB":"");
+  box.classList.toggle("attention",risk||invalid);
+  if(!ask) return;
+  return !invalid && (!risk || confirm(box.textContent+"。内存不足可能导致页面无响应，继续导出？"));
+}
 function updateVideoControls() {
   const profile = videoProfile();
+  outputBudget();
   $("size").parentElement.style.display = profile ? "none" : "";
   $("videoOptions").hidden = !profile;
   if (profile) $("videoSpecs").textContent =
@@ -498,7 +517,7 @@ function exportLayers(){
   return '<div id="videoOptions" hidden><div class="row"><label>视频画幅<select id="videoRatio">'+ratios+
     '<option value="0.75">3:4</option><option value="0.5625">9:16</option><option value="1.7777777778">16:9</option><option value="2.35">2.35:1</option><option value="1.3333333333">4:3</option><option value="1">1:1</option></select></label>'+
     '<label>视频分辨率<select id="videoTier"><option>1080P</option><option selected>2K · 1440P</option><option>4K · 2160P</option></select></label></div><small id="videoSpecs"></small></div>'+
-    '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
+    '<div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
 }
 function sizes() {
   return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';

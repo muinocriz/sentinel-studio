@@ -19,6 +19,7 @@ function videoDialog() {
       '<label>每秒图片数<input id="speed" type="number" min="1" max="15" value="4"></label></div><div class="row"><label>首帧延长（秒）<input id="lead" type="number" min="0" max="10" value="0"></label><label>末帧延长（秒）<input id="tail" type="number" min="0" max="10" value="1"></label></div><label>导出<select id="container"><option>MP4 · H.264</option><option>WebM · VP9</option><option>JPEG 序列 ZIP</option></select></label>' + exportLayers() + '<small id="fontState" role="status"></small><div class="note" id="estimate"></div><p id="encoding">按拍摄时间等时播放，观测间隔可能不同。关闭将取消。</p>',
     "生成并下载",
     async () => {
+      if(!outputBudget(true)) return;
       const stem = workExportStem(),
         msg = $("encoding"),
         ctl = new AbortController();

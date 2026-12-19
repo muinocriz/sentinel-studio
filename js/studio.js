@@ -187,6 +187,7 @@ function fit() {
 }
 window.onresize = fit;
 function slide(x) {
+  window.scheduleSave?.();
   cut = x = Math.min(100, Math.max(0, Math.round(+x)));
   if ($("wipeNumber")) $("wipeNumber").value = x;
   document.querySelector("#map .compare").value = x;
@@ -242,6 +243,7 @@ function step(n) {
 }
 function speed(n) {
   delay = n;
+  window.scheduleSave?.();
   if (timer) {
     stop();
     toggle();
@@ -355,7 +357,9 @@ const places = {
   15: ["吕梁", 111.13, 37.52],
 };
 document.onkeydown = (e) => {
-  if (!$("dlg").open && e.ctrlKey && e.key.toLowerCase() === "z") {
+  if(e.defaultPrevented || e.isComposing || $("dlg").open ||
+    e.target.isContentEditable || e.target.closest?.("input,select,textarea,[role=textbox]")) return;
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
     undo();
     return;
