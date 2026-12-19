@@ -1,3 +1,4 @@
+let outputSide=512;
 let ort, session;
 const digest='adedaacb492c79c6c0d94cbd50296ce9bd43e2a5314a9cda71a3d7ba8342367c';
 const modelURL=new URL('../models/sen2sr-lite-rgbn-x4.onnx',import.meta.url);
@@ -65,8 +66,8 @@ async function predict(data){
   const outputs=await session.run({[session.inputNames[0]]:input});
   const result=outputs[session.outputNames[0]];
   try{
-    if(result.type!=='float32'||result.dims.join()!=='1,4,512,512')
-      throw Error('输出必须是 float32 [1,4,512,512]');
+    if(result.type!=='float32'||result.dims.join()!==[1,4,outputSide,outputSide].join())
+      throw Error('输出必须是 float32 [1,4,'+outputSide+','+outputSide+']');
     const values=result.data.slice();
     if(!values.every(Number.isFinite)) throw Error('模型产生无效值');
     return values;
@@ -75,6 +76,7 @@ async function predict(data){
 self.onmessage=async ({data})=>{
   try{
     if(data.init){
+      outputSide=data.scale===3?384:512;
       if(!await navigator.gpu?.requestAdapter()) throw Error('Worker 无可用 GPU 适配器');
       const root='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
       ort=await import(root+'ort.webgpu.min.mjs');

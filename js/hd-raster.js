@@ -69,8 +69,9 @@ function hdSurface(w,h){
   return ctx;
 }
 function hdBudget(roi){
-  const w=Math.ceil(roi.w/10),h=Math.ceil(roi.h/10);
-  const width=Math.round(roi.w/2.5),height=Math.round(roi.h/2.5);
+  const {step=10,scale=4}=roi;
+  const w=Math.ceil(roi.w/step),h=Math.ceil(roi.h/step);
+  const width=Math.round(roi.w*scale/step),height=Math.round(roi.h*scale/step);
   const blocks=Math.ceil(w/96)*Math.ceil(h/96);
   const raw=(w+32)*(h+32*Math.ceil(h/384))*8;
   const buffers=(w+32)*(Math.min(h,384)+32)*16+w*h*4+width*Math.min(height,384)*4;
@@ -110,6 +111,7 @@ async function inferHD(f,roi,run,signal,status){
 }
 async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
   const {w,h,width,height,blocks}=hdBudget(roi);
+  const {step,scale}=roi, blockSize=128*scale, margin=16*scale;
   const sources=await sourceItems(f,current.grid,signal);
   const writer=hdPNG(width,height);
   const longest=Math.max(width,height);
@@ -131,8 +133,8 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
-      const bands=await readBands(f,{...roi,l:roi.l-160,t:roi.t-sy*10+160,w:roi.w+320,h:rows*10+320},
-        stride,rows+32,['red','green','blue','nir'],signal,10,sources);
+      const bands=await readBands(f,{...roi,l:roi.l-16*step,t:roi.t+(16-sy)*step,w:(w+32)*step,h:(rows+32)*step},
+        stride,rows+32,['red','green','blue','nir'],signal,step,sources);
       const image=original.createImageData(w,rows);
       for(let y=0;y<rows;y++) for(let x=0;x<w;x++){
         const i=(y+16)*stride+x+16,p=4*(y*w+x);
@@ -143,7 +145,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
       }
       original.putImageData(image,0,sy);
       for(let y=0;y<rows;y+=96){
-        const bh=Math.min(96,rows-y),n=Math.min(bh*4,height-(sy+y)*4);
+        const bh=Math.min(96,rows-y),n=Math.min(bh*scale,height-(sy+y)*scale);
         strip.clearRect(0,0,width,n);
         for(let x=0;x<w;x+=96){
           signal.throwIfAborted();
@@ -155,20 +157,20 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
           }
           const {values}=await run(input);
           const bw=Math.min(96,w-x);
-          const block=tile.createImageData(bw*4,bh*4);
+          const block=tile.createImageData(bw*scale,bh*scale);
           for(let j=0;j<block.height;j++) for(let i=0;i<block.width;i++){
-            if(!Number.isFinite(bands[0][(y+16+(j>>2))*stride+x+16+(i>>2)])) continue;
-            const k=(j+64)*512+i+64,p=4*(j*block.width+i);
-            for(let c=0;c<3;c++) block.data[p+c]=values[c*262144+k]*850;
+            if(!Number.isFinite(bands[0][(y+16+Math.floor(j/scale))*stride+x+16+Math.floor(i/scale)])) continue;
+            const k=(j+margin)*blockSize+i+margin,p=4*(j*block.width+i);
+            for(let c=0;c<3;c++) block.data[p+c]=values[c*blockSize*blockSize+k]*850;
             block.data[p+3]=255;
           }
-          strip.putImageData(block,x*4,0);
+          strip.putImageData(block,x*scale,0);
         }
         writer.append(strip,n);
         for(const level of levels){
           if(level.failed) continue;
           const {ctx}=level,c=ctx.canvas;
-          const start=(sy+y)*4;
+          const start=(sy+y)*scale;
           const top=Math.round(start*c.height/height),end=Math.round((start+n)*c.height/height);
           if(end<=top) continue;
           try{ctx.drawImage(strip.canvas,0,0,width,n,0,top,c.width,end-top);}

@@ -68,7 +68,7 @@ const AI = (() => {
     const session=state=new Map();
     const g=current?.grid;
     if(!g){ ready=Promise.resolve(); return; }
-    ready=Promise.all(frames.filter(f=>f.key && /^S2[A-Z]_MSIL2A_/.test(f.id)).map(async f=>{
+    ready=Promise.all(frames.filter(f=>f.key && (isLand(f)||/^S2[A-Z]_MSIL2A_/.test(f.id))).map(async f=>{
       const key=JSON.stringify(['ai-v1',pid,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]);
       const group={key,items:[],selected:'original'};
       session.set(f,group);
@@ -97,7 +97,7 @@ const AI = (() => {
       return false;
     }
   }
-  function kind(v){return v.full?'AI 整帧':'AI 局部';}
+  function kind(v){return (v.full?'AI 整帧':'AI 局部')+(v.roi.step===30?' ×'+v.roi.scale+' 实验':'');}
   function layers(i){
     const group=state.get(frames[i]);
     if(!group || group.selected==='original') return [];
@@ -264,7 +264,7 @@ const AI = (() => {
     ai.dataset.aiId=token(v);
     ai.dataset.full=url(v.blob);
     ai.src=ai.dataset.small=display(v); native.src=url(v.native);
-    ai.alt=kind(v);native.alt='原生 10 m';
+    ai.alt=kind(v);native.alt='原生 '+(v.roi.step||10)+' m';
     ai.style.width='100%';
     wrap.style.cssText='position:relative;line-height:0;margin-top:10px';
     native.style.cssText='width:100%;height:100%;position:absolute;inset:0;image-rendering:pixelated';
@@ -282,7 +282,7 @@ const AI = (() => {
       save.title=receipt;
     };
     const info=document.createElement('p');
-    info.textContent='左原片 · 右 '+kind(v)+' · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px · 模型 '+v.hash.slice(0,12);
+    info.textContent='左原片 · 右 '+kind(v)+' · '+pixels(v.roi)+' px · 模型 '+v.hash.slice(0,12);
     out.replaceChildren(wrap,slide,info,save);
     if(out.id==='aiCompare') enableCompare(v,wrap,ai,native);
   }
@@ -312,7 +312,7 @@ const AI = (() => {
       if(group.items.filter(v=>!v.full).length>1) select.add(new Option('全部局部叠加','locals'));
       for(const v of [...group.items].reverse()){
         const r=v.roi;
-        select.add(new Option(kind(v)+' · '+new Date(v.time).toLocaleString()+' · '+r.w/2.5+' × '+r.h/2.5+' · '+r.l+', '+r.t+' · '+v.hash.slice(0,8),v.id));
+        select.add(new Option(kind(v)+' · '+new Date(v.time).toLocaleString()+' · '+pixels(r)+' · '+r.l+', '+r.t+' · '+v.hash.slice(0,8),v.id));
       }
       select.value=group.selected;
       preview();
@@ -341,6 +341,7 @@ const AI = (() => {
     };
     options();
   }
+  function pixels(r){ const pitch=(r.step||10)/(r.scale||4); return Math.round(r.w/pitch)+' × '+Math.round(r.h/pitch); }
   function key(roi,hash){return [hash,roi.l,roi.t,roi.w,roi.h].join(':');}
   async function find(f,roi,hash,allowCover=false){
     await ready;
@@ -366,7 +367,7 @@ const AI = (() => {
     if(out) draw();
     const persisted=await saved;
     if(!out) return persisted;
-    status.textContent=(reused?'已复用相同结果':'超清完成')+' · 已应用 · '+v.roi.w/2.5+' × '+v.roi.h/2.5+' px'+(persisted?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
+    status.textContent=(reused?'已复用相同结果':'超清完成')+' · 已应用 · '+pixels(v.roi)+' px'+(persisted?' · 已保存到本机影像库':' · 仅本次会话有效，请立即保存 PNG');
     return persisted;
   }
   async function save(f,g,roi,hash,blob,native,out,status,previews={}){

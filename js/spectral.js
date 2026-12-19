@@ -133,7 +133,7 @@ function presentRaster(canvas,out,name) {
 }
 function openNDVI(){
   const f=frames[now], g=current?.grid;
-  if(!hasSource(f)) return say('需要 带原始波段的取图帧，无法从 RGB 反推 NDVI');
+  if(!hasSource(f)) return say('需要带原始波段的取图帧，无法从 RGB 反推 NDVI');
   const {w,h}=f;
   processingDialog('植被指数 · '+f.date,
     '<p>补取原始近红外、红光和质量掩膜，按展示网格采样。原始窗口约 '+Math.ceil(g.w*g.h*(isLand(f)?6/900:.0425)/1048576)+' MiB（未压缩，实际传输随分块变化）。透明区域为云、云影或无效值。季节变化也会影响指数。</p>',

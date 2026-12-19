@@ -1,6 +1,6 @@
 # Sentinel Studio · 哨兵二号影像工坊
 
-**v0.73.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.74.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
 
@@ -77,3 +77,6 @@ MP4 和 WebM 按画幅短边提供 1080P、2K（默认 1440 px）、4K（2160 px
 ## 0.59.0 取图与归档
 
 批量取图默认 JPEG 94%，可选 PNG 无损保存拼接后的展示帧。切换格式会另建项目。新版项目包解压后可按日期查看 JPG 或 PNG，旧版 .img 包可直接导入后重新导出。
+
+### Landsat 高清（实验）
+在「一键高清」选择来源。×3 需自备接收 RGBN 物理反射率的单输入输出 ONNX，float32 NCHW，128 × 128 输入、384 × 384 输出，四通道顺序一致。未内置 Land2Sent 权重。×4 可选内置 SEN2SRLite，仅作跨传感器视觉实验。10 m 和 7.5 m 均为输出间距。混合来源按来源分次操作。

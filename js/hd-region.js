@@ -1,4 +1,4 @@
-// Geometry uses output pixels (2.5 m). The origin snaps to a native pixel.
+// Geometry uses model output pixels. The origin snaps to a native pixel.
 // Only the last 0–3 pixels of each axis can need trimming after inference.
 const hdRegionForm=`
   <div class="row">
@@ -31,25 +31,26 @@ const hdRegionForm=`
       <b>输入 px</b><input id="hdIW" aria-label="输入宽" type="number" min="1"><span>×</span><input id="hdIH" aria-label="输入高" type="number" min="1">
       <b>输出 px</b><input id="hdOW" aria-label="输出宽" type="number" min="1"><span>×</span><input id="hdOH" aria-label="输出高" type="number" min="1">
     </div>
-    <small>模型固定 4×，修改尺寸同步调整地面范围。非 4 倍数裁去右侧或底部余量。</small>
+    <small>修改尺寸同步调整地面范围，推理余量从右侧和底部裁去。</small>
   </div>
   <div role="alert" id="hdWarning"></div>`;
 
 let lastHDRegion;
-function bindHDRegion(g,photo,crop=null){
-  const W=g.w/2.5,H=g.h/2.5;
+function bindHDRegion(g,photo,crop=null,step=10,scale=4){
+  const pitch=step/scale;
+  const W=Math.round(g.w/pitch),H=Math.round(g.h/pitch);
   const maxW=Math.min(W,HD_LIMIT),maxH=Math.min(H,HD_LIMIT);
   const map=$('hdMap'),rect=$('hdRect'),preset=$('hdPreset'),ratio=$('hdRatio');
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-  const gridKey=[g.epsg,g.l,g.t,g.w,g.h].join('/');
+  const gridKey=[scale,step,g.epsg,g.l,g.t,g.w,g.h].join('/');
   const old=lastHDRegion?.gridKey===gridKey?lastHDRegion:null;
-  let w=old?.w??Math.min(1536,maxW),h=old?.h??Math.min(1536,maxH);
+  let w=old?.w??Math.min(384*scale,maxW),h=old?.h??Math.min(384*scale,maxH);
   let x=old?.x??(W-w)/2,y=old?.y??(H-h)/2;
   if(crop){
     // Round outwards so every exported pixel is covered by the native window.
     const [left,top,width,height]=crop;
-    x=Math.floor(left*W/4)*4;
-    y=Math.floor(top*H/4)*4;
+    x=Math.floor(left*W/scale)*scale;
+    y=Math.floor(top*H/scale)*scale;
     w=Math.min(W-x,Math.max(4,Math.ceil((left+width)*W)-x));
     h=Math.min(H-y,Math.max(4,Math.ceil((top+height)*H)-y));
   }
@@ -57,8 +58,8 @@ function bindHDRegion(g,photo,crop=null){
   const full=()=>$('hdArea').selectedIndex===1;
   $('hdImage').src=photo;
   function area(){
-    if(full()) return g;
-    return {epsg:g.epsg,l:g.l+x*2.5,t:g.t-y*2.5,w:w*2.5,h:h*2.5};
+    if(full()) return {...g,step,scale};
+    return {step,scale,epsg:g.epsg,l:g.l+x*pitch,t:g.t-y*pitch,w:w*pitch,h:h*pitch};
   }
   function warning(message){
     invalid=!!message;
@@ -67,8 +68,8 @@ function bindHDRegion(g,photo,crop=null){
     $('ok').disabled=invalid||!navigator.gpu||!isSecureContext;
   }
   function render(){
-    x=clamp(Math.round(x/4),0,Math.floor((W-w)/4))*4;
-    y=clamp(Math.round(y/4),0,Math.floor((H-h)/4))*4;
+    x=clamp(Math.round(x/scale),0,Math.floor((W-w)/scale))*scale;
+    y=clamp(Math.round(y/scale),0,Math.floor((H-h)/scale))*scale;
     if(!crop) lastHDRegion={gridKey,x,y,w,h};
     $('hdAxes').hidden=full();
     preset.disabled=full();
@@ -79,7 +80,7 @@ function bindHDRegion(g,photo,crop=null){
     const l=x/W*100,r=(x+w)/W*100,t=y/H*100,b=(y+h)/H*100;
     $('hdShade').style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,'+
       l+'% '+t+'%,'+r+'% '+t+'%,'+r+'% '+b+'%,'+l+'% '+b+'%,'+l+'% '+t+'%)';
-    for(const [id,v] of Object.entries({hdIW:Math.ceil(w/4),hdIH:Math.ceil(h/4),hdOW:w,hdOH:h})) $(id).value=v;
+    for(const [id,v] of Object.entries({hdIW:Math.ceil(w/scale),hdIH:Math.ceil(h/scale),hdOW:w,hdOH:h})) $(id).value=v;
     const roi=area(),{w:iw,h:ih,width,height,blocks,raw,buffers}=hdBudget(roi);
     const [lon,lat]=proj4(zoneCRS(g.epsg),'EPSG:4326',[roi.l+roi.w/2,roi.t-roi.h/2]);
     $('hdGeo').textContent='中心 '+lon.toFixed(5)+'°, '+lat.toFixed(5)+'° · '+(roi.w*roi.h/1e6).toFixed(2)+' km²';
@@ -141,7 +142,7 @@ function bindHDRegion(g,photo,crop=null){
     }
   };
   for(const id of ['hdIW','hdIH','hdOW','hdOH']){
-    const field=$(id),factor=id[2]==='I'?4:1;
+    const field=$(id),factor=id[2]==='I'?scale:1;
     field.oninput=()=>{preset.value='';};
     field.onchange=()=>{
       const value=field.valueAsNumber;
@@ -191,7 +192,7 @@ function bindHDRegion(g,photo,crop=null){
   };
   map.onkeydown=e=>{
     if($('hdOptions').disabled) return;
-    const d=e.shiftKey?40:4;
+    const d=e.shiftKey?scale*10:scale;
     const shift={ArrowLeft:[-d,0],ArrowRight:[d,0],ArrowUp:[0,-d],ArrowDown:[0,d]}[e.key];
     if(shift){e.preventDefault();x+=shift[0];y+=shift[1];render();}
   };

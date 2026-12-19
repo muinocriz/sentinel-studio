@@ -1,8 +1,23 @@
 const hdWorkerURL=new URL('hd-worker.js',document.currentScript.src);
-function hd(){
+function hd(profile){
   const batch=mode===1||mode===2;
   const indices=[...new Set(layout())].filter(i=>frames[i]);
-  const targets=indices.filter(i=>hasSource(frames[i])&&!isLand(frames[i])).map(i=>frames[i]);
+  const available=indices.map(i=>frames[i]).filter(hasSource);
+  if(!profile&&available.some(isLand)){
+    const mixed=available.some(f=>!isLand(f));
+    modal('选择高清模型',
+      '<label>本次处理的数据源和倍率<select id="sourceModel">'+
+      '<option value="local">Landsat · 本地 RGBN ×3 · 10 m 网格</option>'+
+      '<option value="experimental">Landsat · SEN2SRLite ×4 · 7.5 m 网格（跨传感器实验）</option>'+
+      (mixed?'<option value="s2">Sentinel-2 · ×4 · 2.5 m 网格</option>':'')+
+      '</select></label><p>×3 需自备兼容的 ONNX，例如转换后的 FENet、OmniSR 或 RDN。×4 未针对 Landsat 训练，可能产生虚假地物。像素间距不代表实测分辨率。</p>'+
+      (mixed?'<p>每次仅处理选定来源，其他来源请另行处理。</p>':''),
+      '下一步 · 选区',()=>hd($('sourceModel').value));
+    return;
+  }
+  const land=profile==='local'||profile==='experimental';
+  const scale=profile==='local'?3:4,step=land?30:10;
+  const targets=available.filter(item=>isLand(item)===land);
   const f=targets[0], g=current?.grid;
   if(!indices.length) return say('请先选好要处理的影像');
   if(!f) return say('所选影像暂不支持高清');
@@ -47,19 +62,21 @@ function hd(){
     worker=null;
     hash=null;
   }
+  const hint=scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
   function resetSession(){
     release();
     $('ok').textContent='开始高清推理';
     $('hdCache').removeAttribute('title');
-    $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
+    $('hdCache').textContent=$('hdModel').files.length?'使用本地模型，不上传':hint;
   }
   processingDialog('一键高清 · '+(batch?modes[mode]+' · '+targets.length+' 张（单张估算）':f.date),
     '<fieldset id="hdOptions">'+hdRegionForm+
-    '<div id="hdGeo" aria-live="polite"></div><details><summary>高级设置 · 本地 ONNX</summary>'+
-    '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×512×512）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
-    '<p id="hdPlan"></p><b id="hdCache">默认 SEN2SRLite ×4 · 首次约 3.71 MiB</b><br><small>点击开始后自动预检、补取四波段并推理。关闭可取消。运行库由 jsDelivr 提供。尚未验证模型等价性。</small>',
+    '<div id="hdGeo" aria-live="polite"></div><details ' + (scale===3?"open":"") + '><summary>本地 ONNX · ×'+scale+'</summary>'+
+    '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×'+(128*scale)+'×'+(128*scale)+'）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
+    '<p id="hdPlan"></p><b id="hdCache">'+hint+'</b><br><small>点击开始后自动预检、补取四波段并推理。关闭可取消。运行库由 jsDelivr 提供。尚未验证模型等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
+      if(scale===3&&!file) throw Error("请先选择本地四波段 ×3 ONNX 模型");
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
       worker ??= new Worker(hdWorkerURL,{type:'module'});
       const controls=$('hdOptions');
@@ -90,7 +107,7 @@ function hd(){
         if(!hash){
           status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
-          ({hash}=await run({init:true,file}));
+          ({hash}=await run({init:true,file,scale}));
           signal.throwIfAborted();
 
           $('hdCache').textContent='模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
@@ -142,7 +159,7 @@ function hd(){
           rescue(out);
           const pending=remaining.size-failures.length;
           status.textContent='新增 '+created+' 张 · 跳过并复用 '+reused+' 张'+
-            (skipped?' · 缺少波段 '+skipped+' 张':'')+
+            (skipped?' · 其他来源或缺波段 '+skipped+' 张':'')+
             (temporary?' · '+temporary+' 张未写入本机，请及时另存':'')+
             (pending?' · 未处理 '+pending+' 张':'')+
             (failures.length?' · 失败 '+failures.join('，'):'');
@@ -156,7 +173,7 @@ function hd(){
         return {warning:!saved};
       }finally{controls.disabled=false;if(batch && frames.includes(f)) draw();}
     },'开始高清推理');
-  const area=bindHDRegion(g,photos[frames.indexOf(f)],region);
+  const area=bindHDRegion(g,photos[frames.indexOf(f)],region,step,scale);
   $('dlg').addEventListener('close',release,{once:true});
   $('hdModel').onchange=()=>{
     retry=null;
