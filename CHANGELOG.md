@@ -1,6 +1,10 @@
 # 更新日志
 
-当前应用 **0.107.0**。以下按版本倒序记录当时的变化。验收状态见 [QA](docs/QA.md)，原因与处理过程见[问题记录](docs/ISSUES.md)。
+当前应用 **0.108.0**。以下按版本倒序记录当时的变化。验收状态见 [QA](docs/QA.md)，原因与处理过程见[问题记录](docs/ISSUES.md)。
+
+## 0.108.0 · AI 超分管线全面提速与原生 PNG 压缩
+
+抽离无 DOM 的 `js/hd-png.js` 编码模块，优先采用浏览器原生 `CompressionStream('deflate')` 与高速 Sub 行滤波（不支持时回退 `fflate` 3 级压缩），并同步更新离线缓存清单；合并哨兵与 Landsat 超分管线，统一享受后台 PNG 编码、分段缓存、双缓冲推理与线程内裁边；跳过全无效黑边图块，直写像素条带缓冲消除 `putImageData`/`getImageData` 往返拷贝；WebGPU 会话启用 `enableGraphCapture`（不支持时回退）、合并有效区有限值检查、支持 `device.lost` 监测与切换轻量模型就地复用 Worker。
 
 ## 0.107.0 · SEN2SRLite 空间化 HardConstraint 重构
 

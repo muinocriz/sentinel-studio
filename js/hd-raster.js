@@ -1,66 +1,6 @@
-// Store PNG as a sequence of IDAT chunks from one zlib stream.
-// Only the current stripe needs a canvas, with no second rendering on download.
+// Streaming tile-band inference shared across Sentinel-2 and Landsat super-resolution.
+// PNG encoding lives in DOM-free js/hd-png.js.
 const HD_LIMIT=16384;
-const hdCRC=Uint32Array.from({length:256},(_,i)=>{
-  for(let j=0;j<8;j++) i=(i>>>1)^((i&1)?0xedb88320:0);
-  return i;
-});
-function hdPNG(width,height){
-  const parts=[new Uint8Array([137,80,78,71,13,10,26,10])];
-  function chunk(tag,bytes){
-    const header=new Uint8Array(8),tail=new Uint8Array(4);
-    new DataView(header.buffer).setUint32(0,bytes.length);
-    header.set(new TextEncoder().encode(tag),4);
-    let crc=-1;
-    for(const a of [header.subarray(4),bytes]){
-      for(let i=0;i<a.length;i++) crc=(crc>>>8)^hdCRC[(crc^a[i])&255];
-    }
-    new DataView(tail.buffer).setUint32(0,~crc);
-    parts.push(header,bytes,tail);
-  }
-  const ihdr=new Uint8Array(13),view=new DataView(ihdr.buffer);
-  view.setUint32(0,width);view.setUint32(4,height);ihdr.set([8,6],8);
-  chunk('IHDR',ihdr);
-  const stream=new fflate.Zlib({level:6},data=>chunk('IDAT',data));
-  // PNG predictors use the previous unfiltered scanline, even across stripes.
-  const prev=new Uint8Array(width*4);
-  const sub=new Uint8Array(prev.length),up=new Uint8Array(prev.length);
-  function filterRow(row,scan,offset){
-    let rawScore=0,subScore=0,upScore=0;
-    for(let i=0;i<row.length;i++){
-      const v=row[i];
-      sub[i]=v-(i>=4?row[i-4]:0);
-      up[i]=v-prev[i];
-      // Score residuals as signed bytes, as recommended for adaptive filters.
-      rawScore+=Math.abs((v<<24)>>24);
-      subScore+=Math.abs((sub[i]<<24)>>24);
-      upScore+=Math.abs((up[i]<<24)>>24);
-    }
-    const method=rawScore<=Math.min(subScore,upScore)?0:subScore<=upScore?1:2;
-    scan[offset]=method;
-    scan.set(method===0?row:method===1?sub:up,offset+1);
-    prev.set(row);
-  }
-  let rows=0;
-  return {
-    append(ctx,n){
-      const stride=width*4;
-      for(let y=0;y<n;y+=32){
-        const count=Math.min(32,n-y);
-        const pixels=ctx.getImageData(0,y,width,count).data;
-        const scan=new Uint8Array((stride+1)*count);
-        for(let k=0;k<count;k++) filterRow(pixels.subarray(k*stride,(k+1)*stride),scan,k*(stride+1));
-        rows+=count;
-        stream.push(scan,rows===height);
-      }
-    },
-    finish(){
-      if(rows!==height) throw Error('PNG 行数不完整');
-      chunk('IEND',new Uint8Array());
-      return new Blob(parts,{type:'image/png'});
-    }
-  };
-}
 function hdSurface(w,h){
   const c=document.createElement('canvas');
   c.width=w;c.height=h;
@@ -76,10 +16,11 @@ function hdBudget(roi){
   const pad=(roi.inputSide||128)-96;
   const raw=(w+pad)*(h+pad*Math.ceil(h/384))*8;
   const bandBytes=(w+pad)*(Math.min(h,384)+pad)*16;
-  const stripBytes=width*Math.min(height,384)*4;
+  const stripRows=Math.min(height,96*scale);
+  const stripBytes=width*stripRows*4;
   const low=isLowMemoryDevice();
-  const extra=scale===4?((low?8:40)*1024**2+
-    (low&&bandBytes>=8*1024**2?0:bandBytes)+(low&&width>4096?0:stripBytes)):0;
+  const extra=(low?8:32)*1024**2+
+    (low&&bandBytes>=8*1024**2?0:bandBytes)+(low&&width>4096?0:stripBytes);
   const buffers=bandBytes+w*h*4+stripBytes+extra;
   return {w,h,width,height,blocks,raw,buffers};
 }
@@ -87,7 +28,8 @@ async function inferHD(f,roi,run,signal,status,detail){
   const {w,h,width,height}=hdBudget(roi);
   if(width>HD_LIMIT||height>HD_LIMIT||width<4||height<4)
     throw Error('输出尺寸超出支持范围');
-  // Probe the exact surfaces and reuse them for inference.
+  const {scale=4}=roi;
+  // Probe the exact native canvas and optional preview downsample strip.
   const surfaces=[];
   function allocate(cols,rows){
     const ctx=hdSurface(cols,rows);
@@ -99,16 +41,15 @@ async function inferHD(f,roi,run,signal,status,detail){
     return ctx;
   }
   try{
-    status.textContent='检查原图与条带画布…';
-    let original,tile,strip;
+    status.textContent='检查原图与条带缓冲…';
+    let original,strip;
     try{
       original=allocate(w,h);
-      tile=allocate(384,384);
-      strip=allocate(width,Math.min(height,384));
+      if(Math.max(width,height)>320) strip=allocate(width,Math.min(height,96*scale));
     }catch(error){
       throw Error('无法创建或读写高清工作画布，请缩小范围。'+error.message,{cause:error});
     }
-    const {blob,previews}=await renderHDStripes(f,roi,run,signal,status,original,tile,strip,detail);
+    const {blob,previews}=await renderHDStripes(f,roi,run,signal,status,original,strip,detail);
     surfaces.shift(); // Caller releases the native canvas after saving.
     return {blob,previews,native:original.canvas};
   }finally{
@@ -128,15 +69,15 @@ async function hdPrepareNext(frame,roi,hash,signal){
   signal.throwIfAborted();
   const sources=await sourceItems(frame,current.grid,signal);
   signal.throwIfAborted();
-  const readRange=hdRangeReader(8*1024**2);
+  const low=isLowMemoryDevice();
+  const readRange=hdRangeReader((low?8:32)*1024**2);
   const bands=await hdReadStripe(frame,roi,0,sources,signal,readRange);
   return {sources,bands,readRange};
 }
-async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detail){
+async function renderHDStripes(f,roi,run,signal,status,original,strip,detail){
   const {w,h,width,height,blocks}=hdBudget(roi);
-  const {step,scale,inputSide:side=128}=roi;
-  const pad=side-96,halo=pad/2,blockSize=side*scale,margin=halo*scale;
-  const parallel=scale===4&&!isLand(f);
+  const {step,scale=4,inputSide:side=128}=roi;
+  const pad=side-96,halo=pad/2;
   const controller=new AbortController();
   const cancel=()=>controller.abort(signal.reason);
   signal.throwIfAborted();
@@ -148,7 +89,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   run.timing.read+=performance.now()-lookup;
   signal.throwIfAborted();
   const low=isLowMemoryDevice();
-  const readRange=prepared?.readRange||(parallel?hdRangeReader((low?8:32)*1024**2):undefined);
+  const readRange=prepared?.readRange||hdRangeReader((low?8:32)*1024**2);
   let writer;
   const longest=Math.max(width,height);
   // Downsample from live strips before PNG assembly, never decode the result here.
@@ -164,12 +105,12 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   }
   signal.addEventListener('abort',cancel,{once:true});
   try{
-    writer=parallel&&(!low||width<=4096)?await hdBackgroundPNG(width,height,signal):hdPNG(width,height);
+    writer=(!low||width<=4096)?await hdBackgroundPNG(width,height,signal):hdPNG(width,height);
     signal.throwIfAborted();
     const previews={};
     const stride=w+pad;
-    let done=0,valid=0,fused=0;
-    const ahead=parallel&&(!low||(w+pad)*(384+pad)*16<8*1024**2);
+    let done=0,valid=0,fused=0,skippedBlocks=0;
+    const ahead=!low||(w+pad)*(384+pad)*16<8*1024**2;
     function read(sy){
       if(!sy&&prepared){
         const {bands}=prepared;
@@ -179,7 +120,8 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
       return hdReadStripe(f,roi,sy,sources,controller.signal,readRange)
         .then(bands=>({bands}),error=>({error}));
     }
-    let pending,spare;
+    let pending,spare,spareStrip;
+    const maxStripBytes=width*Math.min(height,96*scale)*4;
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
@@ -190,7 +132,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
       if(loaded.error)throw loaded.error;
       const {bands}=loaded;
       pending=ahead&&sy+384<h?read(sy+384):null;
-      if(parallel&&!low&&sy+384>=h)run.prepareNext?.();
+      if(!low&&sy+384>=h)run.prepareNext?.();
       if(detail){
         // Apply the same gain to overlapping context rows to prevent stripe seams.
         for(let j=0;j<rows+pad;j++){
@@ -199,85 +141,105 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
           for(let x=0;x<detail.width;x++){
             const value=detail.gains[y*detail.width+x],i=j*stride+x+halo;
             if(!value||!Number.isFinite(bands[0][i]))continue;
-            for(let c=0;c<3;c++)bands[c][i]*=value/128;
+            const k=value/128;
+            bands[0][i]*=k;bands[1][i]*=k;bands[2][i]*=k;
             fused++;
           }
         }
       }
-      const image=original.createImageData(w,rows);
-      for(let y=0;y<rows;y++) for(let x=0;x<w;x++){
-        const i=(y+halo)*stride+x+halo,p=4*(y*w+x);
-        if(!Number.isFinite(bands[0][i])) continue;
-        for(let c=0;c<3;c++) image.data[p+c]=bands[c][i]*850;
-        image.data[p+3]=255;
-        valid++;
+      const image=original.createImageData(w,rows),origData=image.data;
+      const b0=bands[0],b1=bands[1],b2=bands[2];
+      for(let y=0;y<rows;y++){
+        const rowOff=(y+halo)*stride+halo, pOff=y*w*4;
+        for(let x=0;x<w;x++){
+          const i=rowOff+x;
+          if(!Number.isFinite(b0[i])) continue;
+          const p=pOff+x*4;
+          origData[p]=b0[i]*850;origData[p+1]=b1[i]*850;origData[p+2]=b2[i]*850;origData[p+3]=255;
+          valid++;
+        }
       }
       original.putImageData(image,0,sy);
+      const planeSize=side*side;
       for(let y=0;y<rows;y+=96){
         const bh=Math.min(96,rows-y),n=Math.min(bh*scale,height-(sy+y)*scale);
-        strip.clearRect(0,0,width,n);
-        if(parallel){
-          // Prepare one input while the single model is busy. Keep submission ordered.
-          const prepare=x=>{
-            const bw=Math.min(96,w-x),mask=new Uint8Array(bw*bh);
-            const input=spare||new Float32Array(4*side*side);
-            spare=null;
-            for(let j=0;j<side;j++){
-              const row=Math.min(rows+pad-1,y+j)*stride;
-              for(let i=0;i<side;i++){
-                const k=row+Math.min(w+pad-1,x+i),p=j*side+i;
-                for(let c=0;c<4;c++)input[c*side*side+p]=bands[c][k]||0;
-              }
+        const stripLen=width*n*4;
+        let stripBuf;
+        if(spareStrip && spareStrip.byteLength===stripLen){
+          stripBuf=spareStrip;
+          stripBuf.fill(0);
+          spareStrip=null;
+        }else{
+          stripBuf=new Uint8ClampedArray(stripLen);
+        }
+        // Prepare one input while the model is busy; skip tiles with zero valid pixels.
+        const prepare=x=>{
+          const bw=Math.min(96,w-x),mask=new Uint8Array(bw*bh);
+          let hasValid=0;
+          for(let j=0;j<bh;j++){
+            const rowOff=(y+halo+j)*stride+x+halo, mOff=j*bw;
+            for(let i=0;i<bw;i++){
+              if(Number.isFinite(b0[rowOff+i])){mask[mOff+i]=1;hasValid=1;}
             }
-            for(let j=0;j<bh;j++)for(let i=0;i<bw;i++)
-              mask[j*bw+i]=Number.isFinite(bands[0][(y+halo+j)*stride+x+halo+i]);
-            return {input,patch:{bw,bh,mask}};
-          };
-          let next=prepare(0);
-          for(let x=0;x<w;x+=96){
-            signal.throwIfAborted();
-            status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
-            const tileStart=performance.now();
-            const task=run(next);
-            try{next=x+96<w?prepare(x+96):null;}
-            catch(error){await task;throw error;}
-            const {pixels,input}=await task;
-            run.timing.tiles+=performance.now()-tileStart;
-            spare=input;
-            const block=new ImageData(pixels,Math.min(96,w-x)*scale,bh*scale);
-            strip.putImageData(block,x*scale,0);
           }
-        }else for(let x=0;x<w;x+=96){
+          if(!hasValid) return {empty:true,bw};
+          const input=spare||new Float32Array(4*planeSize);
+          spare=null;
+          for(let j=0;j<side;j++){
+            const row=Math.min(rows+pad-1,y+j)*stride, pRow=j*side;
+            for(let i=0;i<side;i++){
+              const k=row+Math.min(w+pad-1,x+i),p=pRow+i;
+              input[p]=b0[k]||0;
+              input[planeSize+p]=b1[k]||0;
+              input[2*planeSize+p]=b2[k]||0;
+              input[3*planeSize+p]=bands[3][k]||0;
+            }
+          }
+          return {input,patch:{bw,bh,mask,scale}};
+        };
+        let next=prepare(0);
+        for(let x=0;x<w;x+=96){
           signal.throwIfAborted();
           status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
-          const input=new Float32Array(4*side*side);
-          for(let j=0;j<side;j++) for(let i=0;i<side;i++){
-            const k=Math.min(rows+pad-1,y+j)*stride+Math.min(w+pad-1,x+i);
-            for(let c=0;c<4;c++) input[c*side*side+j*side+i]=bands[c][k]||0;
+          const cur=next;
+          if(cur.empty){
+            skippedBlocks++;
+            next=x+96<w?prepare(x+96):null;
+            continue;
           }
-          const {values}=await run(input);
-          const bw=Math.min(96,w-x);
-          const block=tile.createImageData(bw*scale,bh*scale);
-          for(let j=0;j<block.height;j++) for(let i=0;i<block.width;i++){
-            if(!Number.isFinite(bands[0][(y+halo+Math.floor(j/scale))*stride+x+halo+Math.floor(i/scale)])) continue;
-            const k=(j+margin)*blockSize+i+margin,p=4*(j*block.width+i);
-            for(let c=0;c<3;c++) block.data[p+c]=values[c*blockSize*blockSize+k]*850;
-            block.data[p+3]=255;
+          const tileStart=performance.now();
+          const task=run(cur);
+          try{next=x+96<w?prepare(x+96):null;}
+          catch(error){await task;throw error;}
+          const {pixels,input}=await task;
+          run.timing.tiles+=performance.now()-tileStart;
+          if(input) spare=input;
+          // Blit tile RGBA directly into stripBuf without 2D Canvas put/get round-trip.
+          const tw=cur.patch.bw*scale, th=Math.min(bh*scale,n);
+          const copyCols=Math.min(tw,width-x*scale);
+          if(copyCols>0){
+            const srcStride=tw*4, copyBytes=copyCols*4, dstStride=width*4, xOff=x*scale*4;
+            for(let r=0;r<th;r++){
+              stripBuf.set(pixels.subarray(r*srcStride,r*srcStride+copyBytes),r*dstStride+xOff);
+            }
           }
-          strip.putImageData(block,x*scale,0);
+        }
+        if(levels.length && strip){
+          strip.putImageData(new ImageData(stripBuf,width,n),0,0);
+          for(const level of levels){
+            if(level.failed) continue;
+            const {ctx}=level,c=ctx.canvas;
+            const start=(sy+y)*scale;
+            const top=Math.round(start*c.height/height),end=Math.round((start+n)*c.height/height);
+            if(end<=top) continue;
+            try{ctx.drawImage(strip.canvas,0,0,width,n,0,top,c.width,end-top);}
+            catch{level.failed=true;}
+          }
         }
         const pngStart=performance.now();
-        await writer.append(strip,n);
+        const returned=await writer.append(stripBuf,n);
+        if(returned && returned.byteLength===maxStripBytes) spareStrip=returned;
         run.timing.png+=performance.now()-pngStart;
-        for(const level of levels){
-          if(level.failed) continue;
-          const {ctx}=level,c=ctx.canvas;
-          const start=(sy+y)*scale;
-          const top=Math.round(start*c.height/height),end=Math.round((start+n)*c.height/height);
-          if(end<=top) continue;
-          try{ctx.drawImage(strip.canvas,0,0,width,n,0,top,c.width,end-top);}
-          catch{level.failed=true;}
-        }
       }
     }
     if(detail&&!fused)throw Error('B8 与有效彩色像素无重叠');
@@ -286,6 +248,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
     const flush=performance.now();
     const blob=await writer.finish();
     run.timing.png+=performance.now()-flush;
+    run.timing.skipped=skippedBlocks;
     for(const {ctx,name,failed} of levels){
       if(failed || ctx.isContextLost?.()) continue;
       try{previews[name]=await canvasBlob(ctx.canvas);}catch{ /* Full PNG still usable. */ }
@@ -336,15 +299,18 @@ async function hdBackgroundPNG(width,height,signal){
   }
   let pending;
   async function drain(){
-    const error=await pending;
-    if(error)throw error;
+    if(!pending) return null;
+    const res=await pending;
+    pending=null;
+    if(res?.error) throw res.error;
     signal.throwIfAborted();
+    return res?.pixels||null;
   }
   return {
-    async append(ctx,rows){
-      await drain();
-      const pixels=ctx.getImageData(0,0,width,rows).data;
-      pending=send({pixels,width,rows},[pixels.buffer]).then(()=>null,error=>error);
+    async append(pixels,rows){
+      const reused=await drain();
+      pending=send({pixels,rows},[pixels.buffer]).then(r=>({pixels:r.pixels}),error=>({error}));
+      return reused;
     },
     async finish(){
       await drain();

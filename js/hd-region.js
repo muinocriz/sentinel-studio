@@ -44,6 +44,7 @@ function bindHDRegion(g,photo,crop=null,step=10,scale=4,inputSide=128){
   const W=Math.round(g.w/pitch),H=Math.round(g.h/pitch);
   const maxW=Math.min(W,HD_LIMIT),maxH=Math.min(H,HD_LIMIT);
   const map=$('hdMap'),rect=$('hdRect'),preset=$('hdPreset'),ratio=$('hdRatio');
+  const toLonLat=proj4(zoneCRS(g.epsg),'EPSG:4326').forward;
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const gridKey=[scale,step,g.epsg,g.l,g.t,g.w,g.h].join('/');
   const old=lastHDRegion?.gridKey===gridKey?lastHDRegion:null;
@@ -85,7 +86,7 @@ function bindHDRegion(g,photo,crop=null,step=10,scale=4,inputSide=128){
       l+'% '+t+'%,'+r+'% '+t+'%,'+r+'% '+b+'%,'+l+'% '+b+'%,'+l+'% '+t+'%)';
     for(const [id,v] of Object.entries({hdIW:Math.ceil(w/scale),hdIH:Math.ceil(h/scale),hdOW:w,hdOH:h})) $(id).value=v;
     const roi=area(),{w:iw,h:ih,width,height,blocks,raw,buffers}=hdBudget({...roi,inputSide});
-    const [lon,lat]=proj4(zoneCRS(g.epsg),'EPSG:4326',[roi.l+roi.w/2,roi.t-roi.h/2]);
+    const [lon,lat]=toLonLat([roi.l+roi.w/2,roi.t-roi.h/2]);
     $('hdGeo').textContent='中心 '+lon.toFixed(5)+'°, '+lat.toFixed(5)+'° · '+(roi.w*roi.h/1e6).toFixed(2)+' km²';
     const mib=bytes=>(bytes/1048576).toFixed(1);
     $('hdPlan').textContent=iw+' × '+ih+' → '+width+' × '+height+' px · '+blocks+' 个推理块。四波段未压缩约 '+mib(raw)+' MiB，实际下载随分块变化。主要工作缓冲约 '+mib(buffers)+' MiB，另需模型、压缩及预览内存。'+
@@ -166,18 +167,23 @@ function bindHDRegion(g,photo,crop=null,step=10,scale=4,inputSide=128){
     const b=map.getBoundingClientRect();
     return [(e.clientX-b.left)*W/b.width,(e.clientY-b.top)*H/b.height];
   }
+  let dragFrame=0;
+  function scheduleRender(){
+    if(dragFrame) return;
+    dragFrame=requestAnimationFrame(()=>{dragFrame=0;render();});
+  }
   map.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0||$('hdOptions').disabled) return;
     const [a,b]=point(e),edge=e.target.dataset.edge||'';
     if(!rect.contains(e.target)){x=a-w/2;y=b-h/2;render();}
     drag={a,b,x,y,w,h,edge};
-    map.setPointerCapture(e.pointerId);
+    try{map.setPointerCapture(e.pointerId);}catch{}
   };
-  map.onlostpointercapture=()=>{drag=null;};
+  map.onlostpointercapture=()=>{drag=null;if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0;render();}};
   map.onpointermove=e=>{
     if(!drag||!map.hasPointerCapture(e.pointerId)||$('hdOptions').disabled) return;
     const [a,b]=point(e),d=drag;
-    if(!d.edge){x=d.x+a-d.a;y=d.y+b-d.b;render();return;}
+    if(!d.edge){x=d.x+a-d.a;y=d.y+b-d.b;scheduleRender();return;}
     preset.value='';
     const dx=d.edge.includes('e')?1:d.edge.includes('w')?-1:0;
     const dy=d.edge.includes('s')?1:d.edge.includes('n')?-1:0;
@@ -191,7 +197,7 @@ function bindHDRegion(g,photo,crop=null,step=10,scale=4,inputSide=128){
     }
     w=Math.round(width);h=Math.round(height);
     x=d.x+(d.w-w)*(1-dx)/2;y=d.y+(d.h-h)*(1-dy)/2;
-    render();
+    scheduleRender();
   };
   map.onkeydown=e=>{
     if($('hdOptions').disabled) return;

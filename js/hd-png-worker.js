@@ -1,18 +1,19 @@
-// Reuse the exact same filter, compression stream and PNG chunk writer.
-importScripts('../vendor/fflate.js','hd-raster.js');
+// Reuse the DOM-free streaming PNG encoder (native CompressionStream or fflate fallback).
+importScripts('../vendor/fflate.js','hd-png.js');
 let encoder;
-self.onmessage=({data})=>{
+self.onmessage=async({data})=>{
   try{
-    if(data.init)encoder=hdPNG(data.width,data.height);
-    else if(data.finish){
-      postMessage({blob:encoder.finish()});
-      return;
+    if(data.init){
+      encoder=hdPNG(data.width,data.height);
+      postMessage({ok:true});
+    }else if(data.finish){
+      const blob=await encoder.finish();
+      encoder=null;
+      postMessage({blob});
     }else{
-      const {pixels,width,rows}=data;
-      encoder.append({getImageData(x,y,w,h){
-        return {data:pixels.subarray(y*width*4,(y+h)*width*4)};
-      }},rows);
+      const {pixels,rows}=data;
+      await encoder.append(pixels,rows);
+      postMessage({ok:true,pixels},[pixels.buffer]);
     }
-    postMessage({ok:true});
   }catch(error){postMessage({error:error.message||'PNG 编码失败'});}
 };

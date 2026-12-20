@@ -1,5 +1,5 @@
-let inputSide=128,outputSide=512;
-let ort, session;
+let inputSide=128,outputSide=512,modelScale=4;
+let ort, session, ortReady;
 const sentinel={
   digest:'6f7804362aeb35029689bf1376e838008d1e63cc65a0aa7b39c95c9abaee2bf7',
   file:'sen2sr-lite-rgbn-x4.onnx',size:480493
@@ -48,15 +48,20 @@ async function builtin(key){
   const reader=response.body.getReader(), bytes=new ArrayBuffer(size);
   const view=new Uint8Array(bytes);
   let received=0,last=-1;
-  while(true){
-    const {done,value}=await reader.read();
-    if(done) break;
-    if(received+value.length>view.length) throw Error('模型文件尺寸异常');
-    view.set(value,received);
-    received+=value.length;
-    const percent=Math.floor(received*100/view.length);
-    if(percent!==last) report('下载 '+name+' · '+percent+'%');
-    last=percent;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done) break;
+      if(received+value.length>view.length) throw Error('模型文件尺寸异常');
+      view.set(value,received);
+      received+=value.length;
+      const percent=Math.floor(received*100/view.length);
+      if(percent!==last) report('下载 '+name+' · '+percent+'%');
+      last=percent;
+    }
+  }catch(e){
+    try{await reader.cancel();}catch{}
+    throw e;
   }
   report('正在校验模型…');
   if(received!==size||await sha256(bytes)!==digest)
@@ -75,17 +80,22 @@ async function builtin(key){
   report(stored?name+' · 已校验并缓存':name+' · 已校验，仅本次加载');
   return {bytes,hash:digest};
 }
-function packHD(values,{bw,bh,mask}){
-  const width=bw*4,height=bh*4,plane=outputSide*outputSide;
-  const margin=(outputSide-384)/2;
+function packHD(values,{bw,bh,mask,scale=modelScale}){
+  const width=bw*scale,height=bh*scale,plane=outputSide*outputSide;
+  const margin=(outputSide-96*scale)/2;
   const pixels=new Uint8ClampedArray(width*height*4);
+  const shift=scale===4?2:0;
   for(let j=0;j<height;j++){
+    const mj=(shift?(j>>2):Math.floor(j/scale))*bw;
     let k=(j+margin)*outputSide+margin,p=j*width*4;
     for(let i=0;i<width;i++,k++,p+=4){
-      if(!mask[(j>>2)*bw+(i>>2)])continue;
-      pixels[p]=values[k]*850;
-      pixels[p+1]=values[plane+k]*850;
-      pixels[p+2]=values[2*plane+k]*850;
+      if(!mask[mj+(shift?(i>>2):Math.floor(i/scale))])continue;
+      const r=values[k],g=values[plane+k],b=values[2*plane+k];
+      if(!Number.isFinite(r)||!Number.isFinite(g)||!Number.isFinite(b))
+        throw Error('模型产生无效值');
+      pixels[p]=r*850;
+      pixels[p+1]=g*850;
+      pixels[p+2]=b*850;
       pixels[p+3]=255;
     }
   }
@@ -99,28 +109,62 @@ async function predict(data,patch){
     if(result.type!=='float32'||result.dims.join()!==[1,4,outputSide,outputSide].join())
       throw Error('输出必须是 float32 [1,4,'+outputSide+','+outputSide+']');
     const values=result.data;
+    if(patch) return packHD(values,patch);
     for(let i=0;i<values.length;i++)
       if(!Number.isFinite(values[i]))throw Error('模型产生无效值');
-    return patch?packHD(values,patch):values.slice();
+    return values.slice();
   }finally{input.dispose();result.dispose();}
 }
 self.onmessage=async ({data})=>{
   try{
     if(data.init){
-      inputSide=data.file&&data.scale===3&&data.side===160?160:128;
-      outputSide=inputSide*(data.scale===3?3:4);
+      modelScale=data.scale===3?3:4;
+      inputSide=data.file&&modelScale===3&&data.side===160?160:128;
+      outputSide=inputSide*modelScale;
       if(!await navigator.gpu?.requestAdapter()) throw Error('Worker 无可用 GPU 适配器');
-      const root='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-      ort=await import(root+'ort.webgpu.min.mjs');
-      ort.env.wasm.wasmPaths=root;
-      ort.env.wasm.numThreads=1;
+      if(!ortReady){
+        const root='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+        ort=await import(root+'ort.webgpu.min.mjs');
+        ort.env.wasm.wasmPaths=root;
+        ort.env.wasm.numThreads=1;
+        ortReady=true;
+      }
+      if(session){
+        try{await session.release();}catch{}
+        session=null;
+      }
       const selected=data.file ? {bytes:await data.file.arrayBuffer()} : await builtin(data.key);
       const {bytes}=selected;
       const hash=selected.hash || await sha256(bytes);
-      session=await ort.InferenceSession.create(bytes,{executionProviders:['webgpu']});
-      if(session.inputNames.length!==1||session.outputNames.length!==1)
+      try{
+        session=await ort.InferenceSession.create(bytes,{
+          executionProviders:['webgpu'],
+          graphOptimizationLevel:'all',
+          enableGraphCapture:true
+        });
+      }catch{
+        session=await ort.InferenceSession.create(bytes,{
+          executionProviders:['webgpu'],
+          graphOptimizationLevel:'all'
+        });
+      }
+      try{
+        ort.env.webgpu?.device?.lost?.then(info=>{
+          postMessage({deviceLost:info?.message||'GPU 设备丢失'});
+        });
+      }catch{}
+      if(session.inputNames.length!==1||session.outputNames.length!==1){
+        try{await session.release();}catch{}
+        session=null;
         throw Error('需要单输入单输出模型');
-      await predict(new Float32Array(4*inputSide*inputSide).fill(.15));
+      }
+      try{
+        await predict(new Float32Array(4*inputSide*inputSide).fill(.15));
+      }catch(e){
+        try{await session.release();}catch{}
+        session=null;
+        throw e;
+      }
       postMessage({hash});
     }else if(data.patch){
       const pixels=await predict(data.input,data.patch);

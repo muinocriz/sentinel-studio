@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.107.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.108.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.108.0 · AI 超分管线全面提速与原生 PNG 压缩
+
+新增无 DOM `js/hd-png.js` 优先用原生 `CompressionStream` 压缩 PNG；哨兵与 Landsat 统一后台编码、条带直写、跳过空块与 WebGPU `enableGraphCapture`；切轻量模型复用 Worker。待用户验收。
 
 ## 0.107.0 · SEN2SRLite 空间化 HardConstraint 重构
 

@@ -113,6 +113,10 @@ function hd(profile){
               if(!signal.aborted) $('hdCache').textContent=e.data.progress;
               return;
             }
+            if(e.data.deviceLost){
+              failed(Error('WebGPU 设备已丢失，请重试 · '+e.data.deviceLost));
+              return;
+            }
             signal.removeEventListener('abort',abort);
             e.data.error?failed(Error(e.data.error)):resolve(e.data);
           };
@@ -123,17 +127,17 @@ function hd(profile){
       const stopAhead=()=>lookahead.abort();
       signal.addEventListener('abort',stopAhead,{once:true});
       const started=performance.now();
-      const timing=run.timing={read:0,tiles:0,png:0};
+      const timing=run.timing={read:0,tiles:0,png:0,skipped:0};
       function elapsed(){
-        if(scale!==4)return '';
         const seconds=ms=>(ms/1000).toFixed(1)+' 秒';
         return ' · 总用时 '+seconds(performance.now()-started)+' · 读带等待 '+seconds(timing.read)+
-          ' · 图块推理与回传 '+seconds(timing.tiles)+' · PNG 提交与等待 '+seconds(timing.png);
+          ' · 图块推理与回传 '+seconds(timing.tiles)+' · PNG 提交与等待 '+seconds(timing.png)+
+          (timing.skipped?' · 跳过空块 '+timing.skipped:'');
       }
       async function ensureModel(frame){
         const key=auto?landModelKey(frame):null;
         if(auto&&!key)throw Error('缺少该传感器的模型');
-        if(key!==loadedKey)release();
+        if(key!==loadedKey){hash=null;loadedKey=null;}
         if(!hash){
           signal.throwIfAborted();
           worker ??= new Worker(hdWorkerURL,{type:'module'});
