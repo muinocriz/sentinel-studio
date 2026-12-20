@@ -147,7 +147,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
         stride,rows+pad,['red','green','blue','nir'],controller.signal,step,sources,readRange)
         .then(bands=>({bands}),error=>({error}));
     }
-    let pending;
+    let pending,spare;
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
@@ -181,7 +181,36 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
       for(let y=0;y<rows;y+=96){
         const bh=Math.min(96,rows-y),n=Math.min(bh*scale,height-(sy+y)*scale);
         strip.clearRect(0,0,width,n);
-        for(let x=0;x<w;x+=96){
+        if(parallel){
+          // Prepare one input while the single model is busy. Keep submission ordered.
+          const prepare=x=>{
+            const bw=Math.min(96,w-x),mask=new Uint8Array(bw*bh);
+            const input=spare||new Float32Array(4*side*side);
+            spare=null;
+            for(let j=0;j<side;j++){
+              const row=Math.min(rows+pad-1,y+j)*stride;
+              for(let i=0;i<side;i++){
+                const k=row+Math.min(w+pad-1,x+i),p=j*side+i;
+                for(let c=0;c<4;c++)input[c*side*side+p]=bands[c][k]||0;
+              }
+            }
+            for(let j=0;j<bh;j++)for(let i=0;i<bw;i++)
+              mask[j*bw+i]=Number.isFinite(bands[0][(y+halo+j)*stride+x+halo+i]);
+            return {input,patch:{bw,bh,mask}};
+          };
+          let next=prepare(0);
+          for(let x=0;x<w;x+=96){
+            signal.throwIfAborted();
+            status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
+            const task=run(next);
+            try{next=x+96<w?prepare(x+96):null;}
+            catch(error){await task;throw error;}
+            const {pixels,input}=await task;
+            spare=input;
+            const block=new ImageData(pixels,Math.min(96,w-x)*scale,bh*scale);
+            strip.putImageData(block,x*scale,0);
+          }
+        }else for(let x=0;x<w;x+=96){
           signal.throwIfAborted();
           status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
           const input=new Float32Array(4*side*side);

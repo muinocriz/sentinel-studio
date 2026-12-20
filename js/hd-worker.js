@@ -75,16 +75,33 @@ async function builtin(key){
   report(stored?name+' · 已校验并缓存':name+' · 已校验，仅本次加载');
   return {bytes,hash:digest};
 }
-async function predict(data){
+function packHD(values,{bw,bh,mask}){
+  const width=bw*4,height=bh*4,plane=outputSide*outputSide;
+  const margin=(outputSide-384)/2;
+  const pixels=new Uint8ClampedArray(width*height*4);
+  for(let j=0;j<height;j++){
+    let k=(j+margin)*outputSide+margin,p=j*width*4;
+    for(let i=0;i<width;i++,k++,p+=4){
+      if(!mask[(j>>2)*bw+(i>>2)])continue;
+      pixels[p]=values[k]*850;
+      pixels[p+1]=values[plane+k]*850;
+      pixels[p+2]=values[2*plane+k]*850;
+      pixels[p+3]=255;
+    }
+  }
+  return pixels;
+}
+async function predict(data,patch){
   const input=new ort.Tensor('float32',data,[1,4,inputSide,inputSide]);
   const outputs=await session.run({[session.inputNames[0]]:input});
   const result=outputs[session.outputNames[0]];
   try{
     if(result.type!=='float32'||result.dims.join()!==[1,4,outputSide,outputSide].join())
       throw Error('输出必须是 float32 [1,4,'+outputSide+','+outputSide+']');
-    const values=result.data.slice();
-    if(!values.every(Number.isFinite)) throw Error('模型产生无效值');
-    return values;
+    const values=result.data;
+    for(let i=0;i<values.length;i++)
+      if(!Number.isFinite(values[i]))throw Error('模型产生无效值');
+    return patch?packHD(values,patch):values.slice();
   }finally{input.dispose();result.dispose();}
 }
 self.onmessage=async ({data})=>{
@@ -105,6 +122,10 @@ self.onmessage=async ({data})=>{
         throw Error('需要单输入单输出模型');
       await predict(new Float32Array(4*inputSide*inputSide).fill(.15));
       postMessage({hash});
+    }else if(data.patch){
+      const pixels=await predict(data.input,data.patch);
+      const input=data.input.byteLength?data.input:null;
+      postMessage({pixels,input},input?[pixels.buffer,input.buffer]:[pixels.buffer]);
     }else{
       const values=await predict(data);
       postMessage({values},[values.buffer]);

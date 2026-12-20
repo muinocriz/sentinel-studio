@@ -115,7 +115,7 @@ function hd(profile){
             signal.removeEventListener('abort',abort);
             e.data.error?failed(Error(e.data.error)):resolve(e.data);
           };
-          try{worker.postMessage(data,data.init?[]:[data.buffer]);}catch(e){failed(e);}
+          try{worker.postMessage(data,data.init?[]:data.patch?[data.input.buffer,data.patch.mask.buffer]:[data.buffer]);}catch(e){failed(e);}
         });
       }
       async function ensureModel(frame){
