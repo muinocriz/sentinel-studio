@@ -297,7 +297,7 @@ function modal(title, html, ok, action) {
     html +
     '<footer><span id="taskNote" role="status" hidden></span><button id="dismiss" onclick="closeDlg()">取消</button><button class="pri" id="ok">' +
     ok +
-    "</button><button hidden class="pri" id="done" onclick="closeDlg()">完成</button></footer>";
+    '</button><button hidden class="pri" id="done" onclick="closeDlg()">完成</button></footer>';
   const primary=$("ok"), done=$("done"), status=$("taskNote");
   // Edited export options describe the next output, not the last download.
   $("dlg").querySelectorAll("input,select,textarea").forEach(field=>{
