@@ -193,94 +193,42 @@ function frameExtension(bytes) {
   if ([137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)) return "png";
   throw Error("项目图片格式不支持，请使用 JPEG 或 PNG");
 }
-const archiveURL=new URL("archive-worker.js",document.currentScript.src);
-function zipArchive(entries){
-  return new Promise((resolve,reject)=>{
-    const worker=new Worker(archiveURL), dlg=$("dlg");
-    function finish(error,bytes){
-      dlg.removeEventListener("close",cancel);
-      worker.terminate();
-      if(error) reject(error); else resolve(bytes);
-    }
-    const cancel=()=>finish(new Error("打包已停止"));
-    dlg.addEventListener("close",cancel,{once:true});
-    worker.onmessage=({data})=>finish(data.error?Error(data.error):null,data.bytes);
-    worker.onerror=()=>finish(Error("打包线程异常，请重试"));
-    try{worker.postMessage(entries,Object.values(entries).map(v=>v.buffer));}
-    catch(error){finish(error);}
-  });
-}
 async function exportPack(active) {
   const note=$("packNote");
   const counts = new Map();
   const s = snapshot(),
-    entries = {},
+    writer = projectWriter(),
     sources = frames.slice();
-  let size = 0;
+  if(sources.length>2000)throw Error("项目包最多支持 2000 帧");
   for (const [i, f] of s.frames.entries()) {
     if(!active()) return;
     if(note) note.textContent="读取并校验 "+(i+1)+" / "+sources.length;
     const blob =
       sources[i].blob || (await (await fetch(sources[i].url)).blob());
-    size += blob.size;
-    if (size > 256 * 1024 ** 2)
-      throw Error("本版单包上限 256 MiB，请分项目保存");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const bytes = new Uint8Array(await blob.slice(0,16).arrayBuffer());
     const day = f.date.replaceAll("-", "");
     if (!/^\d{8}$/.test(day)) throw Error("影像日期无效");
     const n = (counts.get(day) || 0) + 1;
     counts.set(day, n);
     f.file = "frames/" + day + (n > 1 ? "_" + n : "") + "." + frameExtension(bytes);
-    f.sha256 = await hash(bytes);
+    f.sha256 = await writer.add(f.file,blob);
     delete f.url;
     delete f.key;
-    entries[f.file] = bytes;
+
   }
   delete s.balance;
   s.schemaVersion = 2;
-  entries["project.json"] = fflate.strToU8(JSON.stringify(s));
+  const manifest=new Blob([JSON.stringify(s)]);
+  if(manifest.size>16*1024**2)throw Error('项目清单过大');
+  await writer.add('project.json',manifest);
   if(!active()) return;
   if(note) note.textContent="正在生成 ZIP…";
-  const archive=await zipArchive(entries);
+  const archive=writer.finish();
   if(!active()) return;
   return s.frames.length+" 张影像 · "+download(
-    new Blob([archive], {
-      type: "application/zip",
-    }),
+    archive,
     (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + s.frames[0].date + ".s2proj.zip",
   );
-}
-function unpack(bytes) {
-  // Our archive uses STORE for precompressed imagery. Reject untrusted compressed entries before allocating.
-  let total = 0;
-  const seen = new Set();
-  const files = fflate.unzipSync(bytes, {
-    filter(f) {
-      if (
-        f.compression !== 0 ||
-        !/^(project\.json|frames\/(?:\d+\.img|\d{8}(?:_\d+)?\.(?:jpg|png)))$/.test(f.name) ||
-        seen.has(f.name) ||
-        f.originalSize !== f.size ||
-        seen.size > 2000
-      )
-        throw Error("文件结构不支持");
-      seen.add(f.name);
-      total += f.size;
-      if (total > 270 * 1024 ** 2) throw Error("展开体积过大");
-      return true;
-    },
-  });
-  const p = JSON.parse(fflate.strFromU8(files["project.json"]));
-  if (![1, 2].includes(p.schemaVersion) || !Array.isArray(p.frames) || !p.frames.length)
-    throw Error("项目版本无效");
-  const path = p.schemaVersion === 1 ? /^frames\/\d+\.img$/ : /^frames\/\d{8}(?:_\d+)?\.(jpg|png)$/;
-  for (const f of p.frames) {
-    if (typeof f?.file !== "string" || !path.test(f.file) || !seen.delete(f.file))
-      throw Error("项目图片路径无效或重复");
-    if (p.schemaVersion === 2 && !f.file.endsWith("." + frameExtension(files[f.file])))
-      throw Error("图片格式与扩展名不符");
-  }
-  return { files, p };
 }
 async function localFrame(blob, f) {
   const b = await createImageBitmap(blob);
@@ -323,25 +271,22 @@ async function localFrame(blob, f) {
   return frame;
 }
 async function readPack(file,merging=false) {
-  if(file.size>270*1024**2) throw Error("单个项目包导入上限 270 MiB");
   const list=[];
   let config={city:0};
-  const { files, p } = unpack(new Uint8Array(await file.arrayBuffer()));
+  const {files,p,take}=await openProjectZip(file);
+  if(p.schemaVersion>2)throw Error('不支持的版本');
+  delete p.balance;
   if(merging && p.frames.some(f=>typeof f.id!=="string" || !/^[A-Za-z0-9_]{1,120}$/.test(f.id)))
     throw Error("项目缺少可靠的过境 ID，无法合并");
   for (const f of p.frames) {
-    const bytes = files[f.file];
-    if (!bytes || (await hash(bytes)) !== f.sha256)
-      throw Error("校验失败，原项目已保留");
-    list.push(
-      await localFrame(
-        new Blob([bytes], {
-          type: bytes[0] === 137 ? "image/png" : "image/jpeg",
-        }),
-        f,
-      ),
-    );
+    const path=p.schemaVersion===1?/^frames\/\d+\.img$/:/^frames\/\d{8}(?:_\d+)?\.(jpg|png)$/;
+    if(typeof f.file!=='string'||!path.test(f.file))throw Error('图片路径无效');
+    const {bytes,blob}=await take(f.file,f.sha256);
+    const ext=frameExtension(bytes);
+    if(p.schemaVersion>=2&&!f.file.endsWith('.'+ext))throw Error('图片格式不匹配');
+    list.push(await localFrame(blob.slice(0,blob.size,ext==='png'?'image/png':'image/jpeg'),f));
   }
+  if(files.size)throw Error('存在未声明的归档内容');
   config.title = String(p.title).slice(0, 64);
   const c = p.config;
   if (
@@ -411,7 +356,7 @@ async function mergePacks(files) {
   const summary="新增 "+fresh+" 张 · 跳过重复 "+(prior.length+incoming.list.length-count)+" 张 · 共 "+count+" 张";
   const title=pair ? (base.title.slice(0,56)+" · 合并") : state.title;
   if(!pair && !fresh) return {title,count,summary,saved:!frames.some(f=>f.temporary)};
-  const limit=list.reduce((n,f)=>n+f.blob.size,0)>256*1024**2 || count>2000;
+  const limit=list.reduce((n,f)=>n+f.blob.size,0)>packLimit || count>2000;
   const target=pair ? "另建项目，以 "+files[0].name+" 为准" : "追加到「"+title+"」";
   if(!confirm(target+"，重复影像保留原图和标记。\n"+summary+
     (limit?"\n合并后超出单包导出或重新导入限制，请保留原包。":"")+"\n确认合并？")) return null;

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.100.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.101.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.101.0 · 项目 ZIP 分文件处理
+
+旧打包方式重复复制全部素材。现在按文件校验并组合 Blob，导入按目录分段读取，单包小于 2 GiB、单项最多 512 MiB、最多 2000 帧。实际容量仍受浏览器限制。
 
 ## 0.100.0 · 匀色采样与强度分开保存
 
