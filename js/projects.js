@@ -172,7 +172,10 @@ async function openDownloads(list, config, append) {
       if (prior[design[k]])
         design[k] = list.findIndex((x) => x.id === prior[design[k]].id);
   }
+  const balances=prior?remapBalances(balanceSnapshot(prior),prior,list):[];
   showFrames(list, config);
+  restoreBalances(balances,list);
+  draw();
   return persist();
 }
 function download(blob, name) {
@@ -216,8 +219,19 @@ async function exportPack(active) {
     delete f.key;
 
   }
-  delete s.balance;
-  s.schemaVersion = 2;
+  const [level,withAI]=packOptions();
+  const extra=await packAssets(sources,level,withAI,active,i=>{
+    if(note)note.textContent='整理附加数据 '+(i+1)+' / '+sources.length;
+  });
+  s.balance=extra.balance;
+  s.groups=extra.groups;
+  s.level=level;
+  s.schemaVersion=3;
+  for(const [i,{item,blob}] of extra.data.entries()){
+    if(!active())return;
+    if(note)note.textContent='校验附加文件 '+(i+1)+' / '+extra.data.length;
+    item.sha256=await writer.add(item.name,blob);
+  }
   const manifest=new Blob([JSON.stringify(s)]);
   if(manifest.size>16*1024**2)throw Error('项目清单过大');
   await writer.add('project.json',manifest);
@@ -225,7 +239,7 @@ async function exportPack(active) {
   if(note) note.textContent="正在生成 ZIP…";
   const archive=writer.finish();
   if(!active()) return;
-  return s.frames.length+" 张影像 · "+download(
+  return s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · "+download(
     archive,
     (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + s.frames[0].date + ".s2proj.zip",
   );
@@ -274,8 +288,7 @@ async function readPack(file,merging=false) {
   const list=[];
   let config={city:0};
   const {files,p,take}=await openProjectZip(file);
-  if(p.schemaVersion>2)throw Error('不支持的版本');
-  delete p.balance;
+  if(p.schemaVersion<3)delete p.balance;
   if(merging && p.frames.some(f=>typeof f.id!=="string" || !/^[A-Za-z0-9_]{1,120}$/.test(f.id)))
     throw Error("项目缺少可靠的过境 ID，无法合并");
   for (const f of p.frames) {
@@ -286,7 +299,6 @@ async function readPack(file,merging=false) {
     if(p.schemaVersion>=2&&!f.file.endsWith('.'+ext))throw Error('图片格式不匹配');
     list.push(await localFrame(blob.slice(0,blob.size,ext==='png'?'image/png':'image/jpeg'),f));
   }
-  if(files.size)throw Error('存在未声明的归档内容');
   config.title = String(p.title).slice(0, 64);
   const c = p.config;
   if (
@@ -305,11 +317,13 @@ async function readPack(file,merging=false) {
     if (JSON.stringify(grid) === JSON.stringify(c.grid))
       config = { ...c, city: places[c.city] ? c.city : CUSTOM_AREA, grid, title: config.title };
   }
-  return {list,config,state:p};
+  const extras=p.schemaVersion===3?await restorePackAssets(p,list,config.grid,take):new Map();
+  if(files.size)throw Error('存在未声明的归档内容');
+  return {list,config,state:p,extras};
 }
 
 // Commit the new cache entries and project record together, before changing views.
-async function storeMergedProject(record,added) {
+async function storeMergedProject(record,added,extras=new Map()) {
   const database=await openDB;
   await new Promise((resolve,reject)=>{
     const tx=database.transaction(["cache","projects"],"readwrite");
@@ -317,7 +331,10 @@ async function storeMergedProject(record,added) {
     tx.onabort=()=>reject(tx.error || Error("合并写入已回滚"));
     try {
       const cache=tx.objectStore("cache");
-      for(const f of added) cache.add(f,f.key);
+      for(const f of added){
+        cache.add(f,f.key);
+        savePackExtras(cache,record.pid,record.config.grid,f,extras.get(f));
+      }
       tx.objectStore("projects").put(record,record.pid);
     } catch(error) {
       tx.abort();
@@ -375,7 +392,10 @@ async function mergePacks(files) {
     delay:[250,500,900,1500].includes(state.delay)?state.delay:900,
     cut:Number.isFinite(state.cut)?Math.max(0,Math.min(100,state.cut)):50,
     frames:list.map(({blob,...meta})=>meta)};
-  await storeMergedProject(record,added);
+  record.balance=remapBalances(state.balance,prior,list);
+  const occupied=new Set(record.balance.map(r=>r.scope));
+  record.balance.push(...remapBalances(incoming.state.balance,incoming.list,list).filter(r=>!occupied.has(r.scope)));
+  await storeMergedProject(record,added,new Map([...(first?.extras||[]),...incoming.extras]));
   activateProject(record,list);
   saveState("项目已保存至本机");
   return {title,count,summary,saved:true};
@@ -383,16 +403,16 @@ async function mergePacks(files) {
 async function importFiles(input) {
   const chosen = [...input.files];
   if (!chosen.length) return;
-  if (chosen.reduce((n, f) => n + f.size, 0) > 270 * 1024 ** 2)
+  if (!chosen.some(f=>/\.zip$/i.test(f.name)) && chosen.reduce((n, f) => n + f.size, 0) > 270 * 1024 ** 2)
     throw Error("导入上限 270 MiB");
   let list = [],
-    s = {},
+    extras=new Map(),s = {},
     config = { title: "本地影像", city: 0 };
   const archives=chosen.filter(f=>/\.zip$/i.test(f.name));
   if(archives.length && chosen.length!==1) throw Error("请单独导入一个项目包，不能混选图片或多个 ZIP");
   if(!archives.length && chosen.some(f=>! /\.(jpe?g|png|tiff?)$/i.test(f.name))) throw Error("仅支持 JPG、PNG、RGB TIFF 或单个项目 ZIP");
   if (archives.length) {
-    ({list,config,state:s}=await readPack(chosen[0]));
+    ({list,config,state:s,extras}=await readPack(chosen[0]));
   } else {
     for (const f of chosen) {
       const m = f.name.match(/(20\d\d)[_-]?(\d\d)[_-]?(\d\d)/);
@@ -424,11 +444,25 @@ async function importFiles(input) {
       );
     }
   }
-  for (const f of list) await db("cache", f.key, f);
   await protectProject();
-  useProject(crypto.randomUUID());
+  const projectId=crypto.randomUUID(),order=list.slice();
+  const database=await openDB;
+  await new Promise((resolve,reject)=>{
+    const tx=database.transaction('cache','readwrite');
+    tx.oncomplete=resolve;
+    tx.onabort=()=>reject(tx.error||Error('导入写入失败'));
+    const cache=tx.objectStore('cache');
+    try{
+      for(const f of list){
+        cache.add(f,f.key);
+        savePackExtras(cache,projectId,config.grid,f,extras.get(f));
+      }
+    }catch(error){tx.abort();reject(error);}
+  });
+  useProject(projectId);
   design = {};
   showFrames(list, config);
+  restoreBalances(s.balance,order);
   if (s.design && typeof s.design === "object") design = s.design;
   now = Number.isInteger(s.now) && ids.includes(s.now) ? s.now : 0;
   mode = [0, 1, 2, 3].includes(s.mode) ? s.mode : 0;
@@ -442,16 +476,40 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本浏览器自动保存。项目包包含原片，不含 AI 版本。清理网站数据前请另存增强 PNG。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="note" id="packNote">完整包包括当前素材与收藏、排除和播放设置。</div>',
-    "导出完整包",
+    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div>',
+    "导出项目包",
     () => run(exportPack),
   );
   const msg = $("packNote");
+  const level=$('packLevel'),ai=$('packAI'),size=$('packSize');
+  let rev=0;
+  async function estimate(){
+    const currentRev=++rev;
+    const active=()=>currentRev===rev&&size.isConnected&&$('dlg').open;
+    $('packAIWrap').hidden=level.value!=='standard';
+    const [tier,include]=packOptions();
+    const list=frames.slice();
+    const format=n=>(n/1048576).toFixed(2)+' MiB';
+    try{
+      const a=await packAssets(list,tier,include,active,i=>{
+        size.textContent='统计归档内容 '+(i+1)+' / '+list.length;
+      });
+      if(!active())return;
+      const base=list.reduce((n,f)=>n+(f.blob?.size||0),0);
+      const s=a.sizes,total=base+s.tables+s.samples+s.masks+s.ai;
+      size.textContent=packDescription(a,list.length)+'。原片 '+(list.some(f=>!f.blob)?'样例待读取':format(base))+
+        ' · 映射 '+format(s.tables)+' · 采样 '+format(s.samples)+' · 掩膜 '+format(s.masks)+
+        ' · AI '+format(s.ai)+' · 已统计 '+format(total)+'（不含清单和 ZIP 目录）'+(total>=packLimit?'，超限，请降低档位':'');
+    }catch(e){if(active())size.textContent='统计失败 · '+e.message;}
+  }
+  level.onchange=ai.onchange=estimate;
+  estimate();
   const files=$("files"), reopen=$("reopen"), recent=$("recent");
   reopen.disabled=true;
   async function run(fn,verb) {
     if($("ok").disabled) return;
     const task=dialogTask({locked:!!verb,freeze:true});
+    rev++;
     msg.textContent="处理中…";
     try {
       const result=await fn(task.active);
@@ -475,7 +533,7 @@ async function project() {
       msg.textContent=error.message;
       if(verb){
         task.finish("操作失败，请重新选择文件或项目",null,true);
-        $("ok").textContent="导出完整包";
+        $("ok").textContent="导出项目包";
         files.value="";
       } else task.fail(error);
     } finally {

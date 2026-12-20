@@ -389,5 +389,11 @@ const AI = (() => {
     const item=group?.items.find(v=>v.id===group.selected);
     return item && {blob:item.blob,name:pngName(frame)};
   }
-  return {selectedFile,detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
+  async function archiveGroup(f){
+    await ready;
+    const group=state.get(f);
+    await ensureRead(group);
+    return group;
+  }
+  return {archiveGroup,versionKey:key,selectedFile,detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
 })();

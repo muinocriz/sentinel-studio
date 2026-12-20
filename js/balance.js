@@ -93,15 +93,15 @@ async function balanceSample(i,policy,signal,stats){
   let kind='rgb',mask=null;
   const start=performance.now();
   if(policy!=='rgb'){
-    mask=await localFrameMask(sample,g,true);
-    if(!mask && w*h!==f.w*f.h)mask=await localFrameMask(f,g,true);
+    mask=await projectMask(f,sample,g,true);
+    if(!mask && w*h!==f.w*f.h)mask=await projectMask(f,f,g,true);
     if(mask)kind='precise';
     else if(policy==='precise'){
       stats.fetch++;
       mask=await preciseMask(f,g,sample,signal);
       kind='precise';
     }else{
-      mask=await localFrameMask(f,g,false);
+      mask=await projectMask(f,f,g,false);
       if(mask)kind='quick';
       else if(policy==='quick')throw Error('没有本地掩膜，可改用智能模式');
     }
@@ -184,7 +184,7 @@ function openBalance(){
     (previous?'<p>'+previous.summary+' · 渲染累计 '+Math.round(previous.renderMs||0)+' ms（GPU '+(previous.gpu||0)+' 次，CPU '+(previous.cpu||0)+' 次）</p>':'')+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
-    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。单通道最多修正 18 级。当前模式仅本次生效，分析参数可在本机复用。</p>'+
+    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。单通道最多修正 18 级。当前模式随项目保存，标准包可携带已有采样。</p>'+
     (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw();say(\'已重置当前模式匀色\')">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
