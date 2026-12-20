@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.91.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.92.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.92.0 · 复用逐帧分类掩膜
+
+此前查目录早于查缓存。下载时保存对齐分类，精准匀色补取后独立缓存，命中跳过目录。无图幅 ID 的旧帧仍需补取。
 
 ## 0.91.0 · 静态高清导出
 

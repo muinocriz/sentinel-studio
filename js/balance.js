@@ -26,7 +26,7 @@ function toggleBalance(){
 }
 async function balanceInput(i, signal){
   const f=frames[i], {w,h}=f;
-  const [mask]=await readBands(f,current.grid,w,h,['scl'],signal,20);
+  const mask=await preciseMask(f,current.grid,signal);
   signal.throwIfAborted();
   const img=new Image();
   img.src=photos[i];
@@ -154,4 +154,14 @@ function openBalance(){
     $('ok').disabled=true;
     $('processingStatus').textContent='当前画面至少需要两张可用的 原始取图帧';
   }
+}
+
+async function preciseMask(f,g,signal){
+  const hit=await localFrameMask(f,g,true);
+  signal.throwIfAborted();
+  if(hit)return hit;
+  const [plane]=await readBands(f,g,f.w,f.h,['scl'],signal,20);
+  const mask=new Uint8Array(plane);
+  await saveFrameMask(f,g,mask,true,signal);
+  return mask;
 }

@@ -197,8 +197,8 @@ function openSclDatabase(){
   }
   return sclDatabase;
 }
-const sclBudget=128*1024*1024;
-const sclLifetime=7*86400000;
+
+const sclLifetime=90*86400000;
 function sclAsset(it){
   const a=it.assets.scl;
   return JSON.stringify([it.id,it.properties['s2:product_uri'],it.properties.updated,
@@ -225,7 +225,11 @@ async function cachedScl(asset,bounds,spacing){
 }
 async function storeScl(asset,bounds,min,max,raster,signal){
   const bytes=raster.data.byteLength;
-  if(!bytes || bytes>sclBudget/4) return;
+  if(!bytes || bytes>32*1024*1024) return;
+  const info=await navigator.storage?.estimate?.().catch(()=>null);
+  const free=info ? info.quota-info.usage : NaN;
+  const sclBudget=Number.isFinite(free)?Math.min(2**31,free*.2):128*1024*1024;
+  if(bytes>sclBudget) return;
   const db=await openSclDatabase();
   signal.throwIfAborted();
   const key=JSON.stringify([asset,bounds,min]);
@@ -395,6 +399,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
   canvas.height = h;
   const ctx = canvas.getContext("2d"),
     img = ctx.createImageData(w, h);
+  const classes=mode==='catalog'?null:new Uint8Array(w*h);
   let enhanced=0;
   let valid = 0,
     cloud = 0,
@@ -461,6 +466,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
         const c = scl?.(...coord)?.[0];
         if (c === 0 || c === 1) continue;
         if (c === undefined) unknown++;
+        else if(classes) classes[y*w+x]=c;
         if ([8, 9, 10].includes(c)) cloud++;
         if (c === 3) shadow++;
         valid++;
@@ -484,6 +490,10 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
     ? await canvas.convertToBlob({ type, quality: 0.94 })
     : await new Promise((r) => canvas.toBlob(r, type, 0.94));
   if (!blob || blob.type !== type) throw Error("浏览器无法生成图像");
+  if(classes && !unknown){
+    const f={id:row.id,itemIds:plan.map(({it})=>it.id),w,h};
+    await saveFrameMask(f,g,classes,false,signal);
+  }
   return {
     id: row.id,
     itemIds: plan.map(({it}) => it.id),
@@ -502,4 +512,18 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
     h,
     blob,
   };
+}
+
+// Exact frame geometry and ordered source IDs; no signed URLs or imported endpoints.
+function frameMaskKey(f,g,precise){
+  return JSON.stringify(['aligned-v1',precise,f.id,f.itemIds,g.epsg,g.l,g.t,g.w,g.h,f.w,f.h]);
+}
+async function saveFrameMask(f,g,data,precise,signal){
+  if(f.itemIds?.length && data.length===f.w*f.h)
+    await storeScl(frameMaskKey(f,g,precise),[0,0,1,1],0,2,{data},signal).catch(()=>{});
+}
+async function localFrameMask(f,g,precise){
+  if(!f.itemIds?.length)return null;
+  const mask=await cachedScl(frameMaskKey(f,g,precise),[0,0,1,1],1).catch(()=>null);
+  return mask?.data?.length===f.w*f.h?mask.data:null;
 }
