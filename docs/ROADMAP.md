@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.108.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.109.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.109.0 · 视频与静态作品导出提速
+
+延时与拼图视频改长帧持续时间编码；拼图视频流式双缓冲降峰值显存；卷帘预渲染阴影精灵与局部重绘；导出共享会话复用帧与 OSM，预览防抖并忽略图注；字体加载超时自动回退系统字体；OSM 视口裁切与空间桶避让，构图框拖动 rAF 节流。待用户验收。
 
 ## 0.108.0 · AI 超分管线全面提速与原生 PNG 压缩
 

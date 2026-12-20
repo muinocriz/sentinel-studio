@@ -13,14 +13,23 @@ function workExportStem() {
   return [title || region, day, clock].join("-");
 }
 
-let exportFontPromise;
-function prepareExportFont() {
+let exportFontPromise, exportFontFallback = false;
+function prepareExportFont(forceRetry = false) {
   const status = $("fontState");
+  if (forceRetry) exportFontFallback = false;
+  if (exportFontFallback) {
+    if (status) status.textContent = "已使用系统字体（离线或字体源不可达）";
+    return Promise.resolve(false);
+  }
   if (!exportFontPromise) {
     const file = "Variable/WOFF2/TTF/Subset/SourceHanSansCN-VF.ttf.woff2";
     const urls = ["https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-sans@2.005R/", "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/"];
     const face = new FontFace("StudioHan", urls.map(base => 'url("'+base+file+'")').join(", "), {weight:"100 900"});
-    exportFontPromise = face.load().then(font => document.fonts.add(font)).catch(err => {
+    let timer;
+    exportFontPromise = Promise.race([
+      face.load().then(font => { document.fonts.add(font); return true; }),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(Error("字体加载超时")), 8000); })
+    ]).finally(() => clearTimeout(timer)).catch(err => {
       exportFontPromise = null;
       throw err;
     });
@@ -28,9 +37,11 @@ function prepareExportFont() {
   if (status) status.textContent = "正在加载思源黑体…";
   return exportFontPromise.then(() => {
     if(status) status.textContent = "思源黑体已加载 · 中英数";
+    return true;
   }, () => {
-    if(status) status.textContent = "思源黑体加载失败，请联网重试";
-    throw Error("无法加载思源黑体，请检查网络后重试");
+    exportFontFallback = true;
+    if(status) status.textContent = "思源黑体加载失败，已使用系统字体继续导出";
+    return false;
   });
 }
 const seasons = ["春", "夏", "秋", "冬"];
@@ -230,6 +241,34 @@ function imageAt(i) {
   img.src = photos[i];
   return img.decode().then(() => lut ? balancedCanvas(img,lut) : img);
 }
+function createExportSession() {
+  const osm = studioOSM.snapshot();
+  const cache = new Map();
+  function load(i) {
+    if (!cache.has(i)) {
+      cache.set(i, imageAt(i).catch(err => { cache.delete(i); throw err; }));
+    }
+    return cache.get(i);
+  }
+  function prefetch(i) {
+    if (i === undefined || cache.has(i)) return;
+    load(i).catch(() => {});
+  }
+  function evict(i) {
+    const p = cache.get(i);
+    if (!p) return;
+    cache.delete(i);
+    p.then(img => { if (img instanceof HTMLCanvasElement) img.width = 0; }, () => {});
+  }
+  function dispose() {
+    for (const p of cache.values()) {
+      p.then(img => { if (img instanceof HTMLCanvasElement) img.width = 0; }, () => {});
+    }
+    cache.clear();
+    osm.dispose?.();
+  }
+  return { osm, imageAt: load, prefetch, evict, dispose };
+}
 function canvasBlob(c, type = "image/png") {
   return new Promise((ok, no) =>
     c.toBlob((v) => (v ? ok(v) : no(Error("画布导出失败"))), type, 0.95),
@@ -246,7 +285,7 @@ function commitOutputSettings(){
 function layout() {
   return mode === 1 ? pair() : mode === 2 ? collageIndices() : [now];
 }
-function artwork(preview = false) {
+function artwork(preview = false, shared = null) {
   const history=!!$("landExport")?.dataset.pitch&&$("landExport").value==="history";
   const commonStep=Number($("landExport")?.dataset.pitch);
   const skipAI=history||$("exportAI")?.dataset.original==="1";
@@ -263,7 +302,9 @@ function artwork(preview = false) {
   const ctx = canvas.getContext("2d"),
     unit = Math.min(w, h) / 1080;
   const dark = $("paper").value === "dark", paper = dark ? "#121212" : "#ffffff", ink = dark ? "#ffffff" : "#121212";
-  const crop = framing.box(), osm = studioOSM.snapshot();
+  const crop = framing.box();
+  const ownOsm = !shared, osm = shared ? shared.osm : studioOSM.snapshot();
+  const loadImage = shared ? shared.imageAt : imageAt;
   if (!ctx) throw Error("无法创建导出画布，请选择较小画幅");
   ctx.imageSmoothingQuality = "high";
   let ready;
@@ -275,7 +316,7 @@ function artwork(preview = false) {
       ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
       function label(text, x, y, size, max, color = ink) {
-        ctx.font = "600 " + Math.round(unit * size) + "px StudioHan";
+        ctx.font = "600 " + Math.round(unit * size) + "px StudioHan, sans-serif";
         ctx.fillStyle = color;
         ctx.fillText(text, x, y, max);
       }
@@ -319,9 +360,9 @@ function artwork(preview = false) {
           continue;
         }
         progress("渲染影像 "+(k+1)+" / "+indices.length);
-        let img = await imageAt(i);
+        let img = await loadImage(i);
         const tempCanvases=[];
-        if(img instanceof HTMLCanvasElement) tempCanvases.push(img);
+        if(!shared && img instanceof HTMLCanvasElement) tempCanvases.push(img);
         try {
           if(history&&current?.grid&&commonStep>0){
             // Match the coarsest stored display frame without manufacturing detail.
@@ -402,7 +443,7 @@ function artwork(preview = false) {
       return canvas;
     },
     dispose() {
-      osm.dispose?.();
+      if (ownOsm) osm.dispose?.();
       canvas.width = 0;
     },
   };
@@ -493,14 +534,23 @@ async function output() {
   if (+design.still?.short>0) $("stillShort").value=design.still.short;
   const isMotion = () => ["mp4","webm"].includes($("format").value);
   const hint = $("result").textContent;
-  let version = 0, animation;
+  let version = 0, animation, activeClip, activeArt, debounceTimer;
+  function cleanupPreview() {
+    activeClip?.dispose?.(); activeClip = null;
+    activeArt?.dispose?.(); activeArt = null;
+  }
   $("replay").onclick = () => animation?.();
-  $("dlg").addEventListener("close", () => { version++; }, { once:true });
+  $("dlg").addEventListener("close", () => {
+    version++;
+    clearTimeout(debounceTimer);
+    cleanupPreview();
+  }, { once:true });
   async function preview() {
     const box = $("preview"),
       n = ++version;
     updateVideoControls();
-    if (!isMotion() && !$("size").value) { box.textContent="请填写有效的短边尺寸"; return; }
+    if (!isMotion() && !$("size").value) { cleanupPreview(); box.textContent="请填写有效的短边尺寸"; return; }
+    let clip = null, art = null;
     try {
       const moving = isMotion();
       animation = null;
@@ -508,9 +558,22 @@ async function output() {
       if ($("split")) $("split").parentElement.style.display = moving ? "none" : "";
       $("caption").parentElement.style.display = moving ? "none" : "";
       $("result").textContent = moving ? "关闭窗口可取消生成。" : hint;
-      const clip = moving && await prepareMotion(indices, () => n !== version, true);
-      const c = moving ? clip.canvas : await artwork(true).render(indices);
-      if (n !== version) return;
+      let c;
+      if (moving) {
+        clip = await prepareMotion(indices, () => n !== version, true);
+        c = clip.canvas;
+      } else {
+        art = artwork(true);
+        c = await art.render(indices);
+      }
+      if (n !== version || !$("dlg").open) {
+        clip?.dispose?.();
+        art?.dispose?.();
+        return;
+      }
+      cleanupPreview();
+      activeClip = clip;
+      activeArt = art;
       if (moving) {
         let request;
         animation = () => {
@@ -527,14 +590,22 @@ async function output() {
         animation();
       }
       c.style = "max-height:32vh;max-width:100%";
-      if (n === version) box.replaceChildren(c);
+      box.replaceChildren(c);
     } catch (e) {
+      clip?.dispose?.();
+      art?.dispose?.();
       if (n === version) box.textContent = e.message;
     }
   }
   $("dlg").oninput = null;
   await prepareExportAI(indices,async()=>{
-    $("dlg").oninput=preview;
+    $("dlg").oninput = e => {
+      if (e?.target?.id === "caption") return;
+      clearTimeout(debounceTimer);
+      const delayMs = e?.target?.matches?.("input[type=text],input[type=number],input[type=range],input:not([type])") ? 180 : 0;
+      if (delayMs) debounceTimer = setTimeout(preview, delayMs);
+      else preview();
+    };
     await preview();
   });
 }

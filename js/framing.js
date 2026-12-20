@@ -32,7 +32,7 @@ const framing = (() => {
       Object.assign(el.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%"});
     }
   }
-  function save(patch){
+  function save(patch,{persist=true,rebuildInfo=true}={}){
     if(mode===2)collage().full=false;
     const next={...read(),...patch};
     if(!Number.isFinite(next.x)) next.x=.5;
@@ -40,9 +40,12 @@ const framing = (() => {
     design.roi=next;
     const [x,y,w,h]=box();
     Object.assign(design.roi,{x:x+w/2,y:y+h/2});
-    if(mode===2){fit();$("info").innerHTML='<div class="gap">'+collagePanel()+"</div>"}
+    if(mode===2){
+      fit();
+      if(rebuildInfo)$("info").innerHTML='<div class="gap">'+collagePanel()+"</div>";
+    }
     update();
-    window.scheduleSave?.();
+    if(persist) window.scheduleSave?.();
   }
   function mount(){
     const r=read();
@@ -50,7 +53,8 @@ const framing = (() => {
     const ratio=$("roiRatio"),scale=$("roiScale");
     ratio.value=r.ratio;scale.value=r.scale;
     ratio.onchange=()=>save({ratio:ratio.value});
-    scale.oninput=()=>save({scale:+scale.value});
+    scale.oninput=()=>save({scale:+scale.value},{persist:false,rebuildInfo:false});
+    scale.onchange=()=>save({scale:+scale.value},{persist:true,rebuildInfo:true});
     const map=$("map");
     for(const parent of mode===2?[]:[map]){
       const mask=document.createElement("div"),el=document.createElement("div");
@@ -75,13 +79,20 @@ const framing = (() => {
         e.stopPropagation();el.focus({preventScroll:true});
         try{el.setPointerCapture(e.pointerId);}catch{}
         const [x,y,w,h]=box(),inv=new DOMMatrix(getComputedStyle(map).transform).inverse();
+        let raf=0, pendingPatch=null;
         el.onpointermove=p=>{
           if(p.pointerId!==e.pointerId||!(map.offsetWidth>0&&map.offsetHeight>0))return;
           const v=new DOMPoint(p.clientX-e.clientX,p.clientY-e.clientY,0,0).matrixTransform(inv);
           if(!Number.isFinite(v.x)||!Number.isFinite(v.y))return;
-          save({x:x+w/2+v.x/map.offsetWidth,y:y+h/2+v.y/map.offsetHeight});
+          pendingPatch={x:x+w/2+v.x/map.offsetWidth,y:y+h/2+v.y/map.offsetHeight};
+          if(!raf) raf=requestAnimationFrame(()=>{raf=0;if(pendingPatch)save(pendingPatch,{persist:false});});
         };
-        el.onlostpointercapture=()=>el.onpointermove=null;
+        el.onlostpointercapture=()=>{
+          el.onpointermove=null;
+          if(raf){cancelAnimationFrame(raf);raf=0;}
+          if(pendingPatch) save(pendingPatch,{persist:true});
+          pendingPatch=null;
+        };
       };
     }
     update();

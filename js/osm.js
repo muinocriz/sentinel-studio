@@ -178,8 +178,20 @@ const studioOSM = (() => {
     const X=x=>(x-l)*w/r,Y=y=>(y-t)*h/b;
     const base=Math.max(10,Math.min(30,Math.min(w,h)/36)),size=base*scale/100;
     if(road&&opacity){
+      const padX=r*0.05,padY=b*0.05,minX=l-padX,maxX=l+r+padX,minY=t-padY,maxY=t+b+padY;
       ctx.beginPath();
-      for(const line of data.lines)line.forEach(([x,y],i)=>i?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));
+      for(const line of data.lines){
+        let lx=Infinity,rx=-Infinity,ty=Infinity,by=-Infinity;
+        for(let i=0;i<line.length;i++){
+          const px=line[i][0],py=line[i][1];
+          if(px<lx)lx=px;if(px>rx)rx=px;if(py<ty)ty=py;if(py>by)by=py;
+        }
+        if(rx<minX||lx>maxX||by<minY||ty>maxY)continue;
+        for(let i=0;i<line.length;i++){
+          const px=X(line[i][0]),py=Y(line[i][1]);
+          if(i)ctx.lineTo(px,py);else ctx.moveTo(px,py);
+        }
+      }
       ctx.lineJoin="round";ctx.strokeStyle="#161616bb";ctx.lineWidth=base*.22*width/100;ctx.stroke();
       ctx.strokeStyle="#ffdf8a";ctx.lineWidth=base*.11*width/100;ctx.stroke();
       ctx.globalCompositeOperation="destination-in";
@@ -188,15 +200,33 @@ const studioOSM = (() => {
     }
     if(poi&&density&&alpha){
       ctx.globalAlpha=alpha/100;
-      ctx.font="600 "+size+"px StudioHan";
+      ctx.font="600 "+size+"px StudioHan, sans-serif";
       ctx.lineWidth=size*.23;ctx.strokeStyle="#121212";ctx.fillStyle="#fff";
-      const used=[];
+      const used=[],cellH=Math.max(1,size*1.5),buckets=new Map();
+      const maxU=l+r,maxV=t+b;
       for(const [u,v,name] of data.labels){
-        const x=X(u),y=Y(v),txt="● "+name;
+        if(u<l||u>maxU||v<t||v>maxV)continue;
+        const x=X(u),y=Y(v);
         if(x<2||y<size||x>=w||y>h-size*.3)continue;
+        const txt="● "+name;
         const end=x+ctx.measureText(txt).width;
-        if(end>w-2||used.some(([a,b,c])=>Math.abs(y-b)<size*1.5&&x<c+size&&end>a-size))continue;
-        used.push([x,y,end,txt]);
+        if(end>w-2)continue;
+        const row=Math.floor(y/cellH);
+        let hit=false;
+        for(let dr=-1;dr<=1&&!hit;dr++){
+          const list=buckets.get(row+dr);
+          if(!list)continue;
+          for(let j=0;j<list.length;j++){
+            const [a,by,c]=list[j];
+            if(Math.abs(y-by)<cellH&&x<c+size&&end>a-size){hit=true;break;}
+          }
+        }
+        if(hit)continue;
+        const item=[x,y,end,txt];
+        used.push(item);
+        let list=buckets.get(row);
+        if(!list){list=[];buckets.set(row,list);}
+        list.push(item);
       }
       for(const [x,y,,txt] of used.slice(0,Math.ceil(used.length*density/100))){
         ctx.strokeText(txt,x,y);ctx.fillText(txt,x,y);
@@ -251,11 +281,12 @@ const studioOSM = (() => {
         if(!g||!(roads||places))return;
         status.textContent=places?"加载地图与思源黑体…":"加载当前地图数据…";
         try{
-          const [data,fontOK]=await Promise.all([load(g,roads,places,true),places?prepareExportFont().then(()=>true,()=>false):false]);
+          const [data,fontOK]=await Promise.all([load(g,roads,places,true),places?prepareExportFont().then(ok=>!!ok,()=>false):false]);
           if(stale())return;
-          const k=1200/Math.max(g.w,g.h);
-          const layer=raster(data,g.w*k,g.h*k,[0,0,1,1],roads,places&&fontOK,style);
           const parents=mode===2?map.querySelectorAll(".season .aiLayer"):[map];
+          const maxSide=mode===2&&parents.length>4?600:1200;
+          const k=maxSide/Math.max(g.w,g.h);
+          const layer=raster(data,g.w*k,g.h*k,[0,0,1,1],roads,places&&fontOK,style);
           try{
             for(const parent of parents){
               const c=document.createElement("canvas");
@@ -270,7 +301,7 @@ const studioOSM = (() => {
           if(places&&!fontOK){
             status.append(" · 思源黑体加载失败，地标已隐藏 ");
             const retry=document.createElement("button");
-            retry.type="button";retry.textContent="重试";retry.onclick=redraw;status.append(retry);
+            retry.type="button";retry.textContent="重试";retry.onclick=()=>{prepareExportFont(true);redraw();};status.append(retry);
           }
           if(data.errors.length)status.append(" · "+data.errors.join(" / "));
           else if((roads&&!data.lines.length)||(places&&!data.labels.length))status.append(" · 部分图层无数据");

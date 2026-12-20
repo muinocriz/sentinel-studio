@@ -1,13 +1,29 @@
-async function encoderLib() {
-  if (window.Mediabunny) return window.Mediabunny;
-  await new Promise((ok, no) => {
-    let tag = document.createElement("script");
-    tag.src = "./vendor/mediabunny.js";
-    tag.onload = ok;
-    tag.onerror = () => no(Error("编码库加载失败"));
-    document.head.append(tag);
-  });
-  return window.Mediabunny;
+let encoderLibPromise;
+function encoderLib() {
+  if (window.Mediabunny) return Promise.resolve(window.Mediabunny);
+  if (!encoderLibPromise) {
+    encoderLibPromise = new Promise((ok, no) => {
+      const tag = document.createElement("script");
+      tag.src = "./vendor/mediabunny.js";
+      tag.onload = () => ok(window.Mediabunny);
+      tag.onerror = () => {
+        tag.remove();
+        encoderLibPromise = null;
+        no(Error("编码库加载失败"));
+      };
+      document.head.append(tag);
+    });
+  }
+  return encoderLibPromise;
+}
+async function addStaticDuration(source, startSec, durationSec, signal) {
+  let elapsed = 0;
+  while (elapsed < durationSec - 1e-6) {
+    signal?.throwIfAborted();
+    const dt = Math.min(1, durationSec - elapsed);
+    await source.add(startSec + elapsed, dt);
+    elapsed += dt;
+  }
 }
 function videoDialog() {
   const selected = active();
@@ -27,7 +43,7 @@ function videoDialog() {
       $("dlg").addEventListener("close", onClose);
       const task=dialogTask({freeze:true});
       let receipt;
-      let writer, art;
+      let writer, art, exportSession;
       try {
         const { rate, lead, tail } = $("container").selectedIndex===2 ? {rate:1,lead:0,tail:0} : opts();
         if (
@@ -37,20 +53,27 @@ function videoDialog() {
           ![lead, tail].every((v) => Number.isFinite(v) && v >= 0 && v <= 10)
         )
           throw Error("请检查速度与延长时长");
-        art = artwork();
+        exportSession = createExportSession();
+        art = artwork(false, exportSession);
         const { canvas, render, ink } = art,
           format = $("container").selectedIndex,
           entries = {};
         let source,
           bytes = 0,
-          clock = 0;
+          clockSec = 0,
+          lastNote = 0;
         if (format !== 2) {
           ({writer, source} = await videoWriter(canvas, format));
           await writer.start();
         }
         for (const [j, i] of selected.entries()) {
           ctl.signal.throwIfAborted();
-          msg.textContent = "生成中 " + (j + 1) + " / " + selected.length;
+          const nowTs = performance.now();
+          if (j === 0 || j === selected.length - 1 || nowTs - lastNote >= 80) {
+            msg.textContent = "生成中 " + (j + 1) + " / " + selected.length;
+            lastNote = nowTs;
+          }
+          if (j + 1 < selected.length) exportSession.prefetch(selected[j + 1]);
           await render([i]);
           const w = canvas.width,
             h = canvas.height,
@@ -67,15 +90,12 @@ function videoDialog() {
             entries[String(j + 1).padStart(5, "0") + "_" + date(i) + ".jpg"] =
               buf;
           } else {
-            const until = Math.round(
-              ((j + 1) / rate + lead + (j === selected.length - 1 ? tail : 0)) *
-                30,
-            );
-            while (clock < until) {
-              ctl.signal.throwIfAborted();
-              await source.add(clock++ / 30, 1 / 30);
-            }
+            const endSec = (j + 1) / rate + lead + (j === selected.length - 1 ? tail : 0);
+            const dur = endSec - clockSec;
+            if (dur > 0) await addStaticDuration(source, clockSec, dur, ctl.signal);
+            clockSec = endSec;
           }
+          exportSession.evict(i);
         }
         ctl.signal.throwIfAborted();
         const outW = canvas.width, outH = canvas.height;
@@ -108,6 +128,7 @@ function videoDialog() {
       } finally {
         $("dlg").removeEventListener("close", onClose);
         art?.dispose?.();
+        exportSession?.dispose?.();
       }
     },
   );
@@ -174,12 +195,16 @@ async function videoWriter(canvas, format, {fps: frameRate, bitrate} = videoProf
 async function prepareWipe(indices, cancelled, preview) {
   const direction = $("direction").selectedIndex;
   const vertical = direction >= 2;
-  const layers = [artwork(preview), artwork(preview)];
+  const exportSession = createExportSession();
+  const layers = [artwork(preview, exportSession), artwork(preview, exportSession)];
   const specs = indices.map(() => ({pair: indices, vertical}));
-  let canvas;
+  let canvas, barSprite, knobSprite;
   const dispose = () => {
     for (const l of layers) l.dispose?.();
+    if (barSprite) barSprite.width = 0;
+    if (knobSprite) knobSprite.width = 0;
     if (canvas) canvas.width = 0;
+    exportSession.dispose();
   };
   try {
     for (const [k,i] of indices.entries()) {
@@ -192,40 +217,74 @@ async function prepareWipe(indices, cancelled, preview) {
     canvas = layers[0].canvas.cloneNode(false);
     const ctx = canvas.getContext("2d");
     const unit = Math.min(canvas.width,canvas.height)/1080;
+    const length = vertical ? h : w;
+    const cross = vertical ? w : h;
+    const radius = Math.min(22*unit,length/2,cross/2);
+    const line = Math.min(5*unit,length);
+    const blur = 6*unit, pad = Math.ceil(blur * 2 + 2);
+    // Pre-render divider bar & handle sprites once to avoid per-frame shadowBlur.
+    barSprite = document.createElement("canvas");
+    barSprite.width = Math.max(1, Math.ceil(line + pad * 2));
+    barSprite.height = Math.max(1, Math.ceil(cross + pad * 2));
+    const bctx = barSprite.getContext("2d");
+    bctx.fillStyle = "#fff";
+    bctx.shadowBlur = blur;
+    bctx.shadowColor = "#121212";
+    bctx.fillRect(pad, pad, line, cross);
+    knobSprite = document.createElement("canvas");
+    const knobDim = Math.max(1, Math.ceil(radius * 2 + pad * 2));
+    knobSprite.width = knobDim;
+    knobSprite.height = knobDim;
+    const kctx = knobSprite.getContext("2d");
+    const kc = knobDim / 2;
+    kctx.fillStyle = "#fff";
+    kctx.shadowBlur = blur;
+    kctx.shadowColor = "#121212";
+    kctx.beginPath();
+    kctx.arc(kc, kc, radius, 0, 2*Math.PI);
+    kctx.fill();
+    kctx.shadowBlur = 0;
+    kctx.save();
+    kctx.translate(kc, kc);
+    kctx.scale(direction%2 ? -radius : radius, radius);
+    kctx.beginPath();
+    kctx.moveTo(-0.25,-0.45);
+    kctx.lineTo(0.25,0);
+    kctx.lineTo(-0.25,0.45);
+    kctx.strokeStyle = "#121212";
+    kctx.lineWidth = 0.16;
+    kctx.stroke();
+    kctx.restore();
+    // Draw fixed chrome once; each frame only updates the image region and shadow bleed strips.
+    ctx.drawImage(layers[1].canvas, 0, 0);
+    const cw = canvas.width, ch = canvas.height;
+    const rx0 = Math.max(0, Math.floor(x - pad)), ry0 = Math.max(0, Math.floor(y - pad));
+    const rx1 = Math.min(cw, Math.ceil(x + w + pad)), ry1 = Math.min(ch, Math.ceil(y + h + pad));
+    const strips = [];
+    if (y > ry0) strips.push([rx0, ry0, rx1 - rx0, Math.ceil(y) - ry0]);
+    if (ry1 > y + h) strips.push([rx0, Math.floor(y + h), rx1 - rx0, ry1 - Math.floor(y + h)]);
+    if (x > rx0) strips.push([rx0, ry0, Math.ceil(x) - rx0, ry1 - ry0]);
+    if (rx1 > x + w) strips.push([Math.floor(x + w), ry0, rx1 - Math.floor(x + w), ry1 - ry0]);
     function draw(frame, totalFrames = 90) {
       const t = frame / (totalFrames - 1);
-      const length = vertical ? h : w;
       const pos = length * (direction%2 ? 1-t : t);
-      ctx.drawImage(layers[1].canvas,0,0);
+      for (const [sx, sy, sw, sh] of strips) {
+        if (sw > 0 && sh > 0) ctx.drawImage(layers[1].canvas, sx, sy, sw, sh, sx, sy, sw, sh);
+      }
+      if (!vertical) {
+        if (pos > 0) ctx.drawImage(layers[0].canvas, x, y, pos, h, x, y, pos, h);
+        if (w - pos > 0) ctx.drawImage(layers[1].canvas, x + pos, y, w - pos, h, x + pos, y, w - pos, h);
+      } else {
+        if (pos > 0) ctx.drawImage(layers[0].canvas, x, y, w, pos, x, y, w, pos);
+        if (h - pos > 0) ctx.drawImage(layers[1].canvas, x, y + pos, w, h - pos, x, y + pos, w, h - pos);
+      }
+      const barPos = Math.max(0, Math.min(length - line, pos - line / 2));
+      const knobPos = Math.max(radius, Math.min(length - radius, pos));
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(x,y,vertical ? w : pos,vertical ? pos : h);
-      ctx.clip();
-      ctx.drawImage(layers[0].canvas,0,0);
-      ctx.restore();
-      ctx.save();
-      ctx.translate(x,y);
-      if (vertical) ctx.transform(0,1,1,0,0,0);
-      const cross = vertical ? w : h;
-      const radius = Math.min(22*unit,length/2,cross/2);
-      const line = Math.min(5*unit,length);
-      ctx.fillStyle = "#fff";
-      ctx.shadowBlur = 6*unit;
-      ctx.shadowColor = "#121212";
-      ctx.fillRect(Math.max(0,Math.min(length-line,pos-line/2)),0,line,cross);
-      ctx.translate(Math.max(radius,Math.min(length-radius,pos)),cross/2);
-      ctx.beginPath();
-      ctx.arc(0,0,radius,0,2*Math.PI);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.scale(direction%2 ? -radius : radius,radius);
-      ctx.beginPath();
-      ctx.moveTo(-0.25,-0.45);
-      ctx.lineTo(0.25,0);
-      ctx.lineTo(-0.25,0.45);
-      ctx.strokeStyle = "#121212";
-      ctx.lineWidth = 0.16;
-      ctx.stroke();
+      ctx.translate(x, y);
+      if (vertical) ctx.transform(0, 1, 1, 0, 0, 0);
+      ctx.drawImage(barSprite, barPos - pad, -pad);
+      ctx.drawImage(knobSprite, knobPos - kc, cross / 2 - kc);
       ctx.restore();
     }
     return {canvas,draw,dispose};
@@ -241,23 +300,100 @@ async function exportMotion(indices, stem, fmt) {
   const abort = () => ctl.abort();
   dialog.addEventListener("close",abort);
   const task=dialogTask({freeze:true});
-  let writer, clip;
+  let writer, clip, exportSession, outCanvas, currArt, nextArt;
   try {
-    status.textContent = "正在合成影像…";
-    clip = await prepareMotion(indices, () => ctl.signal.aborted);
-    ctl.signal.throwIfAborted();
-    const outW = clip.canvas.width, outH = clip.canvas.height;
     const profile = videoProfile();
     const fps = profile.fps;
-    const totalFrames = 3 * fps;
-    const session = await videoWriter(clip.canvas, fmt === "webm", profile);
-    writer = session.writer;
-    await writer.start();
-    for (let i=0;i<totalFrames;i++) {
+    let outW, outH;
+    if (mode === 1) {
+      status.textContent = "正在合成影像…";
+      clip = await prepareWipe(indices, () => ctl.signal.aborted, false);
       ctl.signal.throwIfAborted();
-      clip.draw(i, totalFrames);
-      status.textContent = "正在生成视频 " + (i+1) + " / " + totalFrames;
-      await session.source.add(i/fps,1/fps);
+      outW = clip.canvas.width; outH = clip.canvas.height;
+      const totalFrames = 3 * fps;
+      const session = await videoWriter(clip.canvas, fmt === "webm", profile);
+      writer = session.writer;
+      await writer.start();
+      let lastNote = 0;
+      for (let i=0;i<totalFrames;i++) {
+        ctl.signal.throwIfAborted();
+        clip.draw(i, totalFrames);
+        const nowTs = performance.now();
+        if (i === 0 || i === totalFrames - 1 || nowTs - lastNote >= 80) {
+          status.textContent = "正在生成视频 " + (i+1) + " / " + totalFrames;
+          lastNote = nowTs;
+        }
+        await session.source.add(i/fps,1/fps);
+      }
+    } else {
+      if (indices.length < 2 || indices.includes(undefined))
+        throw Error("请补齐拼图后导出视频");
+      status.textContent = "正在合成影像…";
+      const black = $("transition").value === "black";
+      const ordered = [...indices].sort((a,b) => date(a).localeCompare(date(b)));
+      const sequence = { all: ordered };
+      const scenes = [...ordered.map(i => [i]), indices];
+      const count = ordered.length;
+      exportSession = createExportSession();
+      currArt = artwork(false, exportSession);
+      nextArt = black ? null : artwork(false, exportSession);
+      await currArt.render(scenes[0], null, sequence);
+      ctl.signal.throwIfAborted();
+      outCanvas = currArt.canvas.cloneNode(false);
+      outW = outCanvas.width; outH = outCanvas.height;
+      const ctx = outCanvas.getContext("2d");
+      const session = await videoWriter(outCanvas, fmt === "webm", profile);
+      writer = session.writer;
+      await writer.start();
+      let lastNote = 0;
+      const note = text => {
+        const nowTs = performance.now();
+        if (nowTs - lastNote >= 80) { status.textContent = text; lastNote = nowTs; }
+      };
+      for (let s = 0; s <= count; s++) {
+        ctl.signal.throwIfAborted();
+        if (s === count) {
+          status.textContent = "正在生成最终拼图…";
+          ctx.drawImage(currArt.canvas, 0, 0);
+          await addStaticDuration(session.source, 60 / fps, 30 / fps, ctl.signal);
+          break;
+        }
+        const start = Math.ceil(s * 60 / count);
+        const end = Math.ceil((s + 1) * 60 / count);
+        const fade = Math.min(6, Math.floor((end - start) / 2));
+        const trans = black ? Math.min(3, fade) : fade;
+        const holdEnd = end - trans;
+        note("正在生成场景 " + (s + 1) + " / " + (count + 1));
+        if (holdEnd > start) {
+          ctx.drawImage(currArt.canvas, 0, 0);
+          await addStaticDuration(session.source, start / fps, (holdEnd - start) / fps, ctl.signal);
+        }
+        if (black) {
+          if (trans > 0) {
+            ctx.drawImage(currArt.canvas, 0, 0);
+            ctx.fillStyle = "#000";
+            ctx.fillRect(...sequence.area);
+            await addStaticDuration(session.source, holdEnd / fps, trans / fps, ctl.signal);
+          }
+          ctl.signal.throwIfAborted();
+          await currArt.render(scenes[s + 1], null, sequence);
+        } else {
+          ctl.signal.throwIfAborted();
+          await nextArt.render(scenes[s + 1], null, sequence);
+          for (let f = holdEnd; f < end; f++) {
+            ctl.signal.throwIfAborted();
+            const remaining = end - f;
+            ctx.drawImage(currArt.canvas, 0, 0);
+            ctx.globalAlpha = (fade - remaining + 1) / (fade + 1);
+            ctx.drawImage(nextArt.canvas, 0, 0);
+            ctx.globalAlpha = 1;
+            await session.source.add(f / fps, 1 / fps);
+          }
+          const tmp = currArt;
+          currArt = nextArt;
+          nextArt = tmp;
+        }
+      }
     }
     await writer.finalize();
     ctl.signal.throwIfAborted();
@@ -272,6 +408,10 @@ async function exportMotion(indices, stem, fmt) {
   } finally {
     dialog.removeEventListener("close",abort);
     clip?.dispose?.();
+    currArt?.dispose?.();
+    nextArt?.dispose?.();
+    if (outCanvas) outCanvas.width = 0;
+    exportSession?.dispose?.();
   }
 }
 
@@ -285,11 +425,13 @@ async function prepareMotion(indices, cancelled, preview = false) {
   const ordered = [...indices].sort((a,b) => date(a).localeCompare(date(b)));
   const sequence = { all: ordered };
   const scenes = [...ordered.map(i => [i]), indices];
-  const layers = scenes.map(() => artwork(preview));
+  const exportSession = createExportSession();
+  const layers = scenes.map(() => artwork(preview, exportSession));
   let canvas;
   const dispose = () => {
     for (const l of layers) l.dispose?.();
     if (canvas) canvas.width = 0;
+    exportSession.dispose();
   };
   try {
     for (const [k, scene] of scenes.entries()) {
