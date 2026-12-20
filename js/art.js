@@ -70,7 +70,7 @@ function legacyQuarters() {
 const collageHistory = new WeakMap();
 function collage(){
   const stored=design.collage;
-  if(stored && Array.isArray(stored.cells) && collageHistory.has(stored)) return stored;
+  if(stored && collageHistory.has(stored)) return stored;
   const legacy=design.seasonBase || seasons.some(k=>Number.isInteger(design[k]));
   const initial=legacy?legacyQuarters():active().slice(0,4);
   const ids=Array.isArray(stored?.cells)?stored.cells:initial.map(i=>frames[i]?.id);
@@ -90,13 +90,13 @@ function collageGrid(){
   const [cols,rows]={square:[2,2],row:[c.count,1],column:[1,c.count],nine:[3,3]}[c.template];
   return {cols,rows,n:cols*rows};
 }
-function quarters(){
+function collageIndices(){
   const byId=new Map(active().map(i=>[frames[i].id,i]));
   return collage().cells.slice(0,collageGrid().n).map(id=>byId.get(id));
 }
 function editGrid(action,value,refresh=true){
   const c=collage(), state=collageHistory.get(c), {n}=collageGrid(), p=state.pos;
-  const used=quarters();
+  const used=collageIndices();
   if(action==="undo"){
     const last=state.undo.pop();
     if(last){Object.assign(c,last.c);state.pos=last.pos}
@@ -113,7 +113,7 @@ function editGrid(action,value,refresh=true){
       case "place":
         c.cells[p]=frames[value]?.id??null;
         if(value!==null){
-          const empty=quarters().indexOf(undefined);
+          const empty=collageIndices().indexOf(undefined);
           if(empty>=0)state.pos=empty;
         }
         break;
@@ -125,7 +125,7 @@ function editGrid(action,value,refresh=true){
       case "fill":{
         const pool=active().filter(i=>!used.includes(i));
         used.forEach((i,k)=>{if(i===undefined&&pool.length)c.cells[k]=frames[pool.shift()].id});
-        if(quarters().includes(undefined))say("入选影像不足，可手动重复选用同一张");
+        if(collageIndices().includes(undefined))say("入选影像不足，可手动重复选用同一张");
         break;
       }
       case "reset": Object.assign(c,{width:6,color:"#ffffff",outer:true,dates:true});break;
@@ -136,7 +136,7 @@ function editGrid(action,value,refresh=true){
   if(refresh) draw();
 }
 function collagePanel(){
-  const c=collage(), {pos,undo}=collageHistory.get(c), {n}=collageGrid(), list=quarters();
+  const c=collage(), {pos,undo}=collageHistory.get(c), {n}=collageGrid(), list=collageIndices();
   const btn=(name,code,sel=false,disabled=false)=>`<button type="button" ${disabled?"disabled":""} ${sel?'aria-pressed="true" style="background:#23496f;color:white"':""} onclick="${code}">${name}</button>`;
   return `<div class="line">${btn("兴趣区域","editGrid('full',false)",!c.full)}${btn("全域","editGrid('full',true)",c.full)}</div>
     <small>${c.full?"忽略兴趣框，保留原设置":framing.box()[2]===1&&framing.box()[3]===1?"当前未裁切，可在兴趣区域设置比例":"所有格子共用兴趣框"}</small>
@@ -157,6 +157,7 @@ function gridDrop(event,k){
   const data=event.dataTransfer.getData("application/x-studio-cell");
   if(!data)return;
   const [kind,i]=data.split(":");
+  if(!Number.isInteger(+i)||+i<0)return;
   if(kind==="slot"&&+i<collageGrid().n){
     editGrid("focus",+i,false);editGrid("swap",k);
   }else if(kind==="frame"&&active().includes(+i)){
@@ -165,7 +166,7 @@ function gridDrop(event,k){
 }
 function gridPreview(src){
   const c=collage(), {pos}=collageHistory.get(c), {cols,rows}=collageGrid();
-  return `<div class="quarters" style="grid-template:repeat(${rows},minmax(0,1fr))/repeat(${cols},minmax(0,1fr))">${quarters().map((i,k)=>
+  return `<div class="quarters" style="grid-template:repeat(${rows},minmax(0,1fr))/repeat(${cols},minmax(0,1fr))">${collageIndices().map((i,k)=>
     `<button type="button" class="season" aria-pressed="${pos===k}" aria-label="第 ${k+1} 格 ${i===undefined?'空':date(i)}" draggable="true" ondragstart="event.dataTransfer.setData('application/x-studio-cell','slot:${k}')" ondragover="event.preventDefault()" ondrop="gridDrop(event,${k})" onclick="editGrid('focus',${k});document.querySelectorAll('.quarters button')[${k}].focus({preventScroll:true})">${i===undefined?'＋ '+(k+1):src(i)+(c.dates?'<b>'+date(i)+'</b>':'')}</button>`).join("")}</div>`;
 }
 function selectFrame(key, label, list, value) {
@@ -226,7 +227,7 @@ function commitOutputSettings(){
   scheduleSave();
 }
 function layout() {
-  return mode === 1 ? pair() : mode === 2 ? quarters() : [now];
+  return mode === 1 ? pair() : mode === 2 ? collageIndices() : [now];
 }
 function artwork(preview = false) {
   const history=!!$("landExport")?.dataset.pitch&&$("landExport").value==="history";
@@ -265,23 +266,36 @@ function artwork(preview = false) {
         foot = ((osm.enabled ? 84 : 56) + (wipe ? 58 : 0)) * unit;
       if (sequence) sequence.area = [24*unit, top, w-48*unit, h-top-foot];
       if (title) label(title, 30 * unit, 64 * unit, 44, w - 60 * unit);
-      const cols =
-        indices.length === 4 ? 2 : indices.length === 2 && !vertical ? 2 : 1;
-      const rows = indices.length / cols,
-        cw = (wipe || sequence ? w - 48 * unit : w) / cols,
-        ch = (h - top - foot) / rows;
+      const grid=mode===2 && indices.length>1;
+      const style=grid?collage():null;
+      const cols=grid?collageGrid().cols:indices.length===2&&!vertical?2:1;
+      const rows=indices.length/cols, margin=wipe||sequence?24*unit:0;
+      const availableW=w-2*margin, availableH=h-top-foot;
+      let cw=availableW/cols,ch=availableH/rows,ox=margin,oy=top,gap=0;
+      if(grid){
+        const edge=style.outer?2:0;
+        gap=Math.min(style.width*scale,availableW/(cols+edge-1)/2,availableH/(rows+edge-1)/2);
+        const aspect=frames[now].w*crop[2]/(frames[now].h*crop[3]);
+        cw=Math.min((availableW-gap*(cols-1+edge))/cols,(availableH-gap*(rows-1+edge))/rows*aspect);
+        ch=cw/aspect;
+        const gw=cols*cw+gap*(cols-1+edge),gh=rows*ch+gap*(rows-1+edge);
+        ox=(w-gw)/2;oy=top+(availableH-gh)/2;
+        ctx.fillStyle=style.color;
+        ctx.fillRect(ox,oy,gw,gh);
+        if(style.outer){ox+=gap;oy+=gap}
+      }
       for (const [k, i] of indices.entries()) {
-        const x = (wipe || sequence ? 24 * unit : 0) + (k % cols) * cw,
-          y = Math.floor(k / cols) * ch + top;
+        const x=ox+(k%cols)*(cw+gap), y=oy+Math.floor(k/cols)*(ch+gap);
+        const pad=grid?0:4;
         ctx.fillStyle = paper;
-        ctx.fillRect(x + 2, y + 2, cw - 4, ch - 4);
+        ctx.fillRect(x+pad/2,y+pad/2,cw-pad,ch-pad);
         if (i === undefined) {
           label(
-            seasons[k] + " · 缺少影像",
+            "第 "+(k+1)+" 格 · 缺少影像",
             x + 24 * unit,
             y + 60 * unit,
             26,
-            cw - 50 * unit,
+            Math.max(1,cw - 50 * unit),
           );
           continue;
         }
@@ -298,7 +312,7 @@ function artwork(preview = false) {
           img=base;
         }
         const [sx,sy,sw,sh]=crop;
-        const ratio=Math.min((cw-4)/(img.width*sw),(ch-4)/(img.height*sh));
+        const ratio=Math.min((cw-pad)/(img.width*sw),(ch-pad)/(img.height*sh));
         const iw=img.width*ratio, ih=img.height*ratio;
         const left=x+(cw-iw*sw)/2, topEdge=y+(ch-ih*sh)/2;
         ctx.save();
@@ -314,6 +328,14 @@ function artwork(preview = false) {
           wipe.bounds = [left, topEdge, iw*sw, ih*sh];
           continue;
         }
+        if(mode===2 && !collage().dates)continue;
+        if(grid){
+          const u=Math.min(unit,cw/220,ch/85);
+          ctx.fillStyle=paper+"e6";
+          ctx.fillRect(x+8*u,y+8*u,198*u,46*u);
+          label(date(i),x+17*u,y+41*u,28*u/unit,180*u);
+          continue;
+        }
         ctx.fillStyle = paper + "e6";
         ctx.fillRect(
           x + 15 * unit,
@@ -322,7 +344,7 @@ function artwork(preview = false) {
           55 * unit,
         );
         label(
-          (indices.length === 4 ? seasons[k] + "  " : sequence ? seasons[seasonIndex(i)] + "  " : "") + date(i),
+          date(i),
           x + 30 * unit,
           y + 53 * unit,
           29,
@@ -344,7 +366,7 @@ function artwork(preview = false) {
         ),
       ];
       label(
-        imageryCredit(indices.map(i=>frames[i]))+" ("+years.join(", ")+")",
+        imageryCredit(indices.map(i=>frames[i]).filter(Boolean))+" ("+years.join(", ")+")",
         24 * unit,
         h - (osm.enabled ? 46 : 17) * unit,
         22,
@@ -363,19 +385,19 @@ async function output() {
   if (!indices.length || !indices.some((i) => i !== undefined))
     return say("请先选择足够的有效帧");
   if (mode === 0 && off.has(now)) return say("请先恢复这张影像");
-  const seasonal = mode === 2;
-  const missing = seasonal && indices.includes(undefined);
-  const videoName = seasonal ? "四季" : "卷帘";
-  const videoOptions = mode === 1 || seasonal
+  const isGrid = mode === 2;
+  const missing = isGrid && indices.includes(undefined);
+  const videoName = isGrid ? "拼图" : "卷帘";
+  const videoOptions = mode === 1 || isGrid
     ? ["mp4","webm"].map(fmt =>
       `<option value="${fmt}" ${missing ? "disabled" : ""}>${videoName} ${fmt === "mp4" ? "MP4 · H.264" : "WebM · VP9"}</option>`).join("")
     : "";
-  const motionControl = seasonal
-    ? '<label>转场<select id="transition"><option value="fade">淡入淡出 · 0.2 秒</option><option value="black">黑屏转场 · 0.1 秒</option></select></label>'
+  const motionControl = isGrid
+    ? '<label>转场<select id="transition"><option value="fade">淡入淡出</option><option value="black">黑屏转场 · 0.1 秒</option></select></label>'
     : '<label>卷帘方向<select id="direction"><option>从左到右</option><option>从右到左</option><option>从上到下</option><option>从下到上</option></select></label>';
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${seasonal ? "30 fps · 按日期各 0.5 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐四季后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${isGrid ? "30 fps · 按日期均分前 2 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐拼图后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
       if(!outputBudget(true)) return;
@@ -546,8 +568,8 @@ function updateEnhancedSize() {
   const grid = current.grid;
   const moving = ["mp4","webm"].includes($("format")?.value);
   const vertical = $("split")?.value === "v";
-  const cols = !moving && (mode === 2 || (mode === 1 && !vertical)) ? 2 : 1;
-  const rows = !moving && (mode === 2 || (mode === 1 && vertical)) ? 2 : 1;
+  const cols = moving?1:mode===2?collageGrid().cols:mode===1&&!vertical?2:1;
+  const rows = moving?1:mode===2?collageGrid().rows:mode===1&&vertical?2:1;
   const land=$("landExport");
   const mixed=!!land?.dataset.pitch;
   const history=mixed&&land.value==="history";
@@ -580,7 +602,7 @@ function outputBudget(ask=false){
   const video=videoProfile();
   const [w,h]=video?[video.width,video.height]:$("size").value.split("x").map(Number);
   const sequence=$("container")?.selectedIndex===2;
-  const surfaces=video ? ($("container")?3:mode===2?7:4) : sequence?3:2;
+  const surfaces=video ? ($("container")?3:mode===2?collageGrid().n+3:4) : sequence?3:2;
   const mib=Math.ceil(w*h*4*surfaces/1048576);
   const box=$("budget");
   const invalid=![w,h].every(v=>Number.isSafeInteger(v)&&v>0);

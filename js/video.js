@@ -258,11 +258,11 @@ async function exportMotion(indices, stem, fmt) {
 
 
 async function prepareMotion(indices, cancelled, preview = false) {
-  if (indices.length === 2) return prepareWipe(indices, preview);
-  if (indices.length !== 4 || indices.includes(undefined))
-    throw Error("请补齐四季后导出视频");
+  if (mode === 1) return prepareWipe(indices, preview);
+  if (indices.length < 2 || indices.includes(undefined))
+    throw Error("请补齐拼图后导出视频");
   const black = $("transition").value === "black";
-  // Sort a copy for playback. Grid positions always use spring through winter.
+  // Sort a copy for playback. Keep the manual order for the final grid.
   const ordered = [...indices].sort((a,b) => date(a).localeCompare(date(b)));
   const sequence = { all: ordered };
   const scenes = [...ordered.map(i => [i]), indices];
@@ -274,15 +274,18 @@ async function prepareMotion(indices, cancelled, preview = false) {
   const canvas = layers[0].canvas.cloneNode(false);
   const ctx = canvas.getContext("2d");
   function draw(frame) {
-    const scene = Math.min(4, Math.floor(frame / 15));
-    const offset = frame % 15;
+    const count=ordered.length;
+    const scene=Math.min(count,Math.floor(frame*count/60));
+    const start=Math.ceil(scene*60/count), end=Math.ceil((scene+1)*60/count);
+    const fade=Math.min(6,Math.floor((end-start)/2));
+    const remaining=end-frame;
     ctx.drawImage(layers[scene].canvas, 0, 0);
-    if (scene === 4) return;
-    if (black && offset >= 12) {
+    if (scene === count) return;
+    if (black && remaining <= Math.min(3,fade)) {
       ctx.fillStyle = "#000";
       ctx.fillRect(...sequence.area);
-    } else if (!black && offset >= 9) {
-      ctx.globalAlpha = (offset - 8) / 7;
+    } else if (!black && remaining <= fade) {
+      ctx.globalAlpha = (fade-remaining+1)/(fade+1);
       ctx.drawImage(layers[scene + 1].canvas, 0, 0);
       ctx.globalAlpha = 1;
     }

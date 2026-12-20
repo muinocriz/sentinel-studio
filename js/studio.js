@@ -168,7 +168,7 @@ function paint() {
     zoom === 1
       ? ["RGB · 预览", "WIPE · 预览", "拼图 · 预览", "PLAY · 预览"][mode]
       : Math.round(zoom * 100) + "%";
-  const visible=mode===1?a:mode===2?quarters():[now];
+  const visible=mode===1?a:mode===2?collageIndices():[now];
   const enhanced=visible.flatMap(i=>AI.layers(i));
   $('chip').dataset.ai=enhanced.length?' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合'):'';
   $('chip').textContent+=$('chip').dataset.ai;

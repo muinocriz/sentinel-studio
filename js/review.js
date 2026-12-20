@@ -4,7 +4,7 @@ function decide(indices, action) {
   if (!indices.length) return;
   if(action==="trash" || action==="off"){
     const locked=indices.filter(i=>frames[i].locked).length;
-    const uses=[["双图",pair()],["拼图",quarters()],["延时",active()]]
+    const uses=[["双图",pair()],["拼图",collageIndices()],["延时",active()]]
       .filter(([,a])=>a.some(i=>indices.includes(i))).map(([name])=>name);
     if(locked || action==="trash"){
       const message=(action==="trash"?"移入回收站":"排除")+" "+indices.length+" 张？"+
