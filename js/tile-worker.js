@@ -1,4 +1,4 @@
-// One worker per active frame. Networking stays behind the page-wide limiter.
+// Persistent tile worker supporting job reuse and graceful cancellation.
 importScripts("../vendor/proj4.js", "../vendor/geotiff.js", "landsat.js", "tiles.js");
 const zoneCRS = (code) =>
   "+proj=utm +zone=" +
@@ -6,6 +6,7 @@ const zoneCRS = (code) =>
   (code >= 32700 ? " +south" : "") +
   " +datum=WGS84 +units=m";
 let sequence = 0;
+let activeJob = null;
 const requests = new Map();
 function requestBlock(url, range) {
   return new Promise((resolve, reject) => {
@@ -14,24 +15,42 @@ function requestBlock(url, range) {
     postMessage({ id, url, range });
   });
 }
+const capable = !!(
+  self.OffscreenCanvas?.prototype.convertToBlob &&
+  self.GeoTIFF &&
+  self.proj4 &&
+  new OffscreenCanvas(1, 1).getContext("2d")
+);
 self.onmessage = async ({ data }) => {
+  if (data.cancel !== undefined) {
+    if (activeJob?.jobId === data.cancel) activeJob.ctrl.abort(new DOMException("已取消", "AbortError"));
+    return;
+  }
   if (data.id !== undefined) {
     const request = requests.get(data.id);
+    if (!request) return;
     requests.delete(data.id);
     if (data.error) request.reject(Error(data.error));
     else request.resolve(data);
     return;
   }
-  if (!self.OffscreenCanvas?.prototype.convertToBlob || !self.GeoTIFF ||
-      !self.proj4 || !new OffscreenCanvas(1, 1).getContext("2d")) {
-    postMessage({ frame: null });
+  const { jobId, row, g, width, mode, format } = data;
+  if (!capable) {
+    postMessage({ jobId, frame: null, unsupported: true });
     return;
   }
+  const ctrl = new AbortController();
+  activeJob = { jobId, ctrl };
   try {
-    const { row, g, width, mode, format } = data;
-    const frame = await renderFrame(row, g, width, new AbortController().signal, mode, format);
-    postMessage({ frame });
+    const frame = await renderFrame(row, g, width, ctrl.signal, mode, format);
+    postMessage({ jobId, frame });
   } catch (e) {
-    postMessage({ error: e.message || String(e) });
+    postMessage({ jobId, error: e?.message || String(e), aborted: e?.name === "AbortError" });
+  } finally {
+    if (activeJob?.jobId === jobId) activeJob = null;
+    for (const [id, req] of requests) {
+      requests.delete(id);
+      req.reject(new DOMException("已取消", "AbortError"));
+    }
   }
 };

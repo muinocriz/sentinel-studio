@@ -186,7 +186,30 @@ async function downloadRows(retry=null) {
   $("load").textContent = "停止";
   $("retryRows").hidden=$("finish").hidden = true;
   const budget = downloadBudget($("downloadSpeed").value, config.grid, config.width);
-  if(config.autoPan&&rows.some(panEligible))budget.frames=Math.min(2,budget.frames);
+  let panBusy = 0;
+  const panWaiters = [];
+  async function withPanSlot(fn, signal) {
+    if (panBusy >= 2) {
+      await new Promise((resolve, reject) => {
+        const entry = { resolve, reject };
+        const onAbort = () => {
+          const i = panWaiters.indexOf(entry);
+          if (i >= 0) panWaiters.splice(i, 1);
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        entry.done = () => signal.removeEventListener("abort", onAbort);
+        panWaiters.push(entry);
+      });
+    }
+    panBusy++;
+    try { return await fn(); }
+    finally {
+      panBusy--;
+      const next = panWaiters.shift();
+      if (next) { next.done(); next.resolve(); }
+    }
+  }
   const initial = Math.min(budget.requests, budget.requests <= 8 ? budget.requests : 12);
   if (rangeControl.cooldown <= Date.now()) rangeControl.setLimit(initial);
   else rangeControl.setLimit(Math.min(initial, rangeControl.limit));
@@ -236,9 +259,15 @@ async function downloadRows(retry=null) {
       ctrl.signal.throwIfAborted();
       if(panWanted&&!frame?.panPixels&&!frame?.panAttempted)frame=null;
       if (!frame) {
-        const pan=panWanted?await panDetail(row,config.grid,ctrl.signal):null;
-        frame = await mosaic({...row,minCoverage,pan}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
-        if(panWanted) frame.panAttempted=true;
+        if(panWanted){
+          frame = await withPanSlot(async () => {
+            const pan = await panDetail(row, config.grid, ctrl.signal);
+            return mosaic({...row,minCoverage,pan}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
+          }, ctrl.signal);
+          frame.panAttempted=true;
+        }else{
+          frame = await mosaic({...row,minCoverage,pan:null}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
+        }
         frame.key = key;
         await window.cacheFrame?.(frame);
         networkDone++;
@@ -262,17 +291,22 @@ async function downloadRows(retry=null) {
   // A frame includes decoding and encoding; network slots are independent.
   // Adapt on completed bytes rather than assuming the provider's throughput.
   await new Promise(resolve => {
-    let interval;
+    let interval, wakeTimer;
     function pump() {
-      if (!ctrl.signal.aborted && Date.now() >= rangeControl.cooldown) {
+      const waitMs = rangeControl.cooldown - Date.now();
+      if (!ctrl.signal.aborted && waitMs <= 0) {
         while (active < frameLimit && cursor < rows.length) {
           active++;
           take(rows[cursor++]).finally(() => { active--; pump(); });
         }
+      } else if (!ctrl.signal.aborted && waitMs > 0 && cursor < rows.length) {
+        clearTimeout(wakeTimer);
+        wakeTimer = setTimeout(pump, waitMs + 20);
       }
       report();
       if (!active && (ctrl.signal.aborted || cursor >= rows.length)) {
         clearInterval(interval);
+        clearTimeout(wakeTimer);
         ctrl.signal.removeEventListener("abort", pump);
         resolve();
       }

@@ -135,33 +135,74 @@ async function fetchBlock(url, range, signal) {
   }
 }
 
-// Transfer buffers without copying. A failed worker startup falls back locally.
+// Persistent worker pool avoids repeating importScripts/JIT per frame.
+const tileWorkerPool = [];
+let tileWorkerUnsupported = false;
+let tileJobSeq = 0;
+function takeTileWorker() {
+  if (tileWorkerUnsupported) return null;
+  while (tileWorkerPool.length) {
+    const slot = tileWorkerPool.pop();
+    clearTimeout(slot.idleTimer);
+    return slot.worker;
+  }
+  try {
+    return new Worker(workerURL);
+  } catch {
+    tileWorkerUnsupported = true;
+    return null;
+  }
+}
+function returnTileWorker(worker) {
+  if (!worker) return;
+  worker.onmessage = worker.onerror = worker.onmessageerror = null;
+  if (tileWorkerPool.length >= 8) {
+    worker.terminate();
+    return;
+  }
+  const slot = { worker, idleTimer: null };
+  slot.idleTimer = setTimeout(() => {
+    const idx = tileWorkerPool.indexOf(slot);
+    if (idx >= 0) tileWorkerPool.splice(idx, 1);
+    worker.terminate();
+  }, 30000);
+  tileWorkerPool.push(slot);
+}
 function runTileWorker(row, g, width, signal, mode, format = 'jpeg') {
   return new Promise((resolve, reject) => {
-    let worker;
-    try {
-      worker = new Worker(workerURL);
-    } catch {
+    const worker = takeTileWorker();
+    if (!worker) {
       resolve(null);
       return;
     }
+    const jobId = ++tileJobSeq;
     let done = false;
-    function finish(result, error) {
+    function finish(result, error, recycle = true) {
       if (done) return;
       done = true;
-      worker.terminate();
       signal.removeEventListener("abort", cancel);
+      if (recycle) returnTileWorker(worker);
+      else worker.terminate();
       if (error) reject(error);
       else resolve(result);
     }
-    const cancel = () => finish(null, signal.reason);
+    const cancel = () => {
+      try { worker.postMessage({ cancel: jobId }); } catch {}
+      finish(null, signal.reason, false);
+    };
     signal.addEventListener("abort", cancel);
-    worker.onerror = () => finish(null);
-    worker.onmessageerror = () => finish(null);
+    worker.onerror = () => finish(null, Error("瓦片解码线程异常，请重试"), false);
+    worker.onmessageerror = () => finish(null, Error("瓦片线程消息解析失败"), false);
     worker.onmessage = async ({ data }) => {
       if (done) return;
       if (data.id === undefined) {
-        finish(data.frame, data.error && Error(data.error));
+        if (data.jobId !== jobId) return;
+        if (data.unsupported) {
+          tileWorkerUnsupported = true;
+          finish(null, null, false);
+          return;
+        }
+        finish(data.frame, data.error && Error(data.error), !data.aborted);
         return;
       }
       const { id, url, range } = data;
@@ -172,10 +213,15 @@ function runTileWorker(row, g, width, signal, mode, format = 'jpeg') {
         if (!done) worker.postMessage({ id, error: e.message });
       }
     };
+    const transfer = [];
+    const payloadRow = row.pan?.gains ? { ...row, pan: { ...row.pan, gains: row.pan.gains } } : row;
+    if (payloadRow.pan?.gains?.buffer instanceof ArrayBuffer) {
+      transfer.push(payloadRow.pan.gains.buffer);
+    }
     try {
-      worker.postMessage({ row, g, width, mode, format });
+      worker.postMessage({ jobId, row: payloadRow, g, width, mode, format }, transfer);
     } catch {
-      finish(null);
+      finish(null, null, false);
     }
   });
 }
@@ -261,34 +307,67 @@ async function storeScl(asset,bounds,min,max,raster,signal){
     };
   });
 }
-function rasterReader({x0,y0,dx,dy,l,r,t,b,samples,data}){
-  return (x,y)=>{
+function rasterReader(raster){
+  const {x0,y0,dx,dy,l,r,t,b,samples,data}=raster;
+  const fn=(x,y)=>{
     const col=Math.floor((x-x0)/dx),row=Math.floor((y-y0)/dy);
     if(col<l||col>=r||row<t||row>=b) return null;
     const i=((row-t)*(r-l)+col-l)*samples;
     return data.subarray(i,i+samples);
   };
+  fn.raw=raster;
+  return fn;
+}
+
+// Build a fast coordinate mapper: exact linear walk for same CRS, 16x16 bilinear mesh for cross-zone.
+function makeProjector(g,w,h,srcEpsg,dstEpsg){
+  if(srcEpsg===dstEpsg) return null;
+  const tr=proj4(zoneCRS(srcEpsg),zoneCRS(dstEpsg)).forward;
+  const step=16;
+  const gxN=Math.ceil(w/step)+1, gyN=Math.ceil(h/step)+1;
+  const gx=new Float64Array(gxN*gyN), gy=new Float64Array(gxN*gyN);
+  const scaleX=g.w/w, scaleY=g.h/h;
+  for(let j=0;j<gyN;j++){
+    const py=g.t-(j*step+0.5)*scaleY;
+    for(let i=0;i<gxN;i++){
+      const px=g.l+(i*step+0.5)*scaleX;
+      const p=tr([px,py]);
+      const idx=j*gxN+i;
+      gx[idx]=p[0]; gy[idx]=p[1];
+    }
+  }
+  return {step,gxN,gyN,gx,gy};
 }
 
 // Limit Range concurrency per COG, synthesize only the hidden range metadata from STAC file:size.
-// A frame owns its cache. GeoTIFF callers may transfer their buffers.
+// LRU cache pins COG header blocks (bytes=0-*) and shares open GeoTIFF instances across stripes.
 function hdRangeReader(limit){
   const entries=new Map();
   let bytes=0;
-  return async (url,range,signal)=>{
+  const reader=async (url,range,signal)=>{
     signal?.throwIfAborted();
     const key=url.href+' '+range;
     let rec=entries.get(key);
-    if(!rec){
+    if(rec){
+      // Refresh LRU order on hit.
+      entries.delete(key);
+      entries.set(key,rec);
+    }else{
       const ctrl=new AbortController();
-      rec={ctrl,waiters:0,size:0,done:false,promise:null};
+      const pinned=/^bytes=0-/.test(range);
+      rec={ctrl,waiters:0,size:0,done:false,pinned,promise:null};
       rec.promise=fetchBlock(url,range,ctrl.signal).then(block=>{
         rec.done=true;
         rec.size=block.buf.byteLength;
         bytes+=rec.size;
-        for(const [k,v] of entries){
+        for(const pass of [false,true]){
           if(bytes<=limit)break;
-          if(v.size && k!==key){bytes-=v.size;entries.delete(k);}
+          for(const [k,v] of entries){
+            if(bytes<=limit)break;
+            if(v.size && k!==key && (!v.pinned || pass)){
+              bytes-=v.size;entries.delete(k);
+            }
+          }
         }
         return block;
       },error=>{entries.delete(key);throw error;});
@@ -316,6 +395,8 @@ function hdRangeReader(limit){
     signal?.throwIfAborted();
     return {...block,buf:block.buf.slice(0)};
   };
+  reader.tiffs=new Map();
+  return reader;
 }
 async function windowData(asset, bounds, spacing, signal, cacheKey=null,readRange=fetchBlock) {
   const url = new URL(asset.href);
@@ -327,46 +408,75 @@ async function windowData(asset, bounds, spacing, signal, cacheKey=null,readRang
     if(hit) return rasterReader(hit);
   }
   let requestError;
-  async function request({ headers }) {
-    const range = headers.Range;
-    try {
-      const { buf, contentRange, contentType } = await readRange(url, range, signal);
-      const start = Number(range.match(/\d+/)[0]);
-      const end = start + buf.byteLength - 1;
-      const total = Number(asset["file:size"]);
-      // The bundled GeoTIFF reader accepts null for unknown size, but rejects "/*".
-      const known = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(contentRange?.trim() || "");
-      if (!buf.byteLength) throw Error("分段响应为空");
-      if (known && (+known[1] !== start || +known[2] !== end || +known[3] <= end))
-        throw Error("响应分段与请求范围不一致");
-      const size = known ? +known[3] : total;
-      const header = Number.isSafeInteger(size) && size > end
-        ? "bytes " + start + "-" + end + "/" + size : null;
-      return {
-        ok: true,
-        status: 206,
-        getData: () => buf,
-        getHeader: key => key.toLowerCase() === "content-range" ? header
-          : key.toLowerCase() === "content-type" ? contentType || "application/octet-stream" : null,
-      };
-    } catch (error) {
-      signal.throwIfAborted();
-      requestError ??= Error("分段读取 " + range + " · " + error.message);
-      throw error;
-    }
+  function makeRequest(sig, onError) {
+    return async function request({ headers }) {
+      const range = headers.Range;
+      try {
+        const { buf, contentRange, contentType } = await readRange(url, range, sig);
+        const start = Number(range.match(/\d+/)[0]);
+        const end = start + buf.byteLength - 1;
+        const total = Number(asset["file:size"]);
+        // The bundled GeoTIFF reader accepts null for unknown size, but rejects "/*".
+        const known = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(contentRange?.trim() || "");
+        if (!buf.byteLength) throw Error("分段响应为空");
+        if (known && (+known[1] !== start || +known[2] !== end || +known[3] <= end))
+          throw Error("响应分段与请求范围不一致");
+        const size = known ? +known[3] : total;
+        const header = Number.isSafeInteger(size) && size > end
+          ? "bytes " + start + "-" + end + "/" + size : null;
+        return {
+          ok: true,
+          status: 206,
+          getData: () => buf,
+          getHeader: key => key.toLowerCase() === "content-range" ? header
+            : key.toLowerCase() === "content-type" ? contentType || "application/octet-stream" : null,
+        };
+      } catch (error) {
+        sig?.throwIfAborted();
+        onError(Error("分段读取 " + range + " · " + error.message));
+        throw error;
+      }
+    };
   }
   try {
-    // BlockedSource.groupBlocks coalesces contiguous 256 KiB blocks per read.
-    const tif = await GeoTIFF.fromCustomClient(
-      { request },
-      { blockSize: 262144, cacheSize: 32 },
-      signal,
-    );
-    const base = await tif.getImage(),
-      [x0, , , y0] = base.getBoundingBox();
+    // Reuse open GeoTIFF & overview directory when a shared hdRangeReader is supplied.
+    let opened;
+    if(readRange.tiffs){
+      let cached=readRange.tiffs.get(url.href);
+      if(!cached){
+        const sharedReq = makeRequest(undefined, err => { cached && (cached.lastError = err); });
+        cached=(async()=>{
+          const tif = await GeoTIFF.fromCustomClient(
+            { request: sharedReq },
+            { blockSize: 262144, cacheSize: 32 },
+            signal,
+          );
+          const base = await tif.getImage();
+          const [x0, , , y0] = base.getBoundingBox();
+          const images=[base];
+          for (let i = 1, n = await tif.getImageCount(); i < n; i++) images.push(await tif.getImage(i));
+          return {tif,base,x0,y0,images};
+        })().catch(e=>{readRange.tiffs.delete(url.href);throw e;});
+        readRange.tiffs.set(url.href,cached);
+      }
+      opened=await cached;
+      signal.throwIfAborted();
+    }else{
+      const tif = await GeoTIFF.fromCustomClient(
+        { request: makeRequest(signal, err => { requestError ??= err; }) },
+        { blockSize: 262144, cacheSize: 32 },
+        signal,
+      );
+      const base = await tif.getImage();
+      const [x0, , , y0] = base.getBoundingBox();
+      const images=[base];
+      for (let i = 1, n = await tif.getImageCount(); i < n; i++) images.push(await tif.getImage(i));
+      opened={tif,base,x0,y0,images};
+    }
+    const {base,x0,y0,images}=opened;
     let im = base, min=0, max=Infinity;
-    for (let i = 1, n = await tif.getImageCount(); i < n; i++) {
-      const next = await tif.getImage(i);
+    for (let i = 1; i < images.length; i++) {
+      const next = images[i];
       const resolution=next.getResolution(base)[0];
       if (resolution > spacing * 1.02) {max=resolution;break;}
       min=resolution;
@@ -451,8 +561,10 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d"),
-    img = ctx.createImageData(w, h);
+    img = ctx.createImageData(w, h),
+    out = img.data;
   const classes=mode==='catalog'?null:new Uint8Array(w*h);
+  const gains=row.pan?.gains||null;
   let enhanced=0;
   let valid = 0,
     cloud = 0,
@@ -484,7 +596,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
         Math.max(...xs) + 100,
         Math.max(...ys) + 100,
       ];
-    if(it.land)return {...await landPixels(it,bounds,step,signal,mode),tr};
+    if(it.land)return {...await landPixels(it,bounds,step,signal,mode),code};
     const [rgb, scl] = await Promise.all([
       windowData(it.assets.visual, bounds, step, signal),
       mode !== "catalog" && it.assets.scl
@@ -494,46 +606,171 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
           })
         : null,
     ]);
-    return { rgb, scl, tr };
+    return { rgb, scl, code };
   }
   const plan=planTiles(row.tiles,g);
   const start=it=>readTile(it).catch(error=>({error}));
+  const scaleX=g.w/w, scaleY=g.h/h;
   let pending=null;
   for(let i=0;i<plan.length && valid<w*h;i++){
     signal.throwIfAborted();
     const task=pending || start(plan[i].it);
     pending=plan[i].parallel && i+1<plan.length ? start(plan[i+1].it) : null;
-    const {rgb,scl,tr,error}=await task;
-    if(error) throw error;
-    if (!rgb) continue;
+    const res=await task;
+    if(res.error) throw res.error;
+    if (!res.rgb) continue;
+    const mesh=makeProjector(g,w,h,g.epsg,res.code);
+    const isLandTile=!!res.land;
+    const r0=isLandTile?res.rawBands[0]:res.rgb.raw;
+    const r1=isLandTile?res.rawBands[1]:null;
+    const r2=isLandTile?res.rawBands[2]:null;
+    const sRaw=isLandTile?res.rawBands[3]:res.scl?.raw||null;
+    if(!r0||(isLandTile&&(!r1||!r2))) continue;
+    const w0=r0.r-r0.l, invDx0=1/r0.dx, invDy0=1/r0.dy;
+    const w1=r1?r1.r-r1.l:0, invDx1=r1?1/r1.dx:0, invDy1=r1?1/r1.dy:0;
+    const w2=r2?r2.r-r2.l:0, invDx2=r2?1/r2.dx:0, invDy2=r2?1/r2.dy:0;
+    const ws=sRaw?sRaw.r-sRaw.l:0, invDxs=sRaw?1/sRaw.dx:0, invDys=sRaw?1/sRaw.dy:0;
+    const d0=r0.data, s0=r0.samples;
+    const d1=r1?.data, s1=r1?.samples||0;
+    const d2=r2?.data, s2=r2?.samples||0;
+    const ds=sRaw?.data, ss=sRaw?.samples||0;
+    // Precompute column offsets for same-CRS fast walk.
+    let col0,col1,col2,cols;
+    if(!mesh){
+      col0=new Int32Array(w);
+      if(isLandTile){col1=new Int32Array(w);col2=new Int32Array(w);}
+      if(sRaw) cols=new Int32Array(w);
+      for(let x=0;x<w;x++){
+        const px=g.l+(x+0.5)*scaleX;
+        const c0=Math.floor((px-r0.x0)*invDx0);
+        col0[x]=c0>=r0.l&&c0<r0.r?(c0-r0.l):-1;
+        if(isLandTile){
+          const c1=Math.floor((px-r1.x0)*invDx1), c2=Math.floor((px-r2.x0)*invDx2);
+          col1[x]=c1>=r1.l&&c1<r1.r?(c1-r1.l):-1;
+          col2[x]=c2>=r2.l&&c2<r2.r?(c2-r2.l):-1;
+        }
+        if(sRaw){
+          const cs=Math.floor((px-sRaw.x0)*invDxs);
+          cols[x]=cs>=sRaw.l&&cs<sRaw.r?(cs-sRaw.l):-1;
+        }
+      }
+    }
     for (let y = 0; y < h; y++) {
-      if (!tileThread && y % 128 === 0) {
+      if (!tileThread && (y & 127) === 0) {
         await new Promise((r) => setTimeout(r, 0));
         signal.throwIfAborted();
       }
-      for (let x = 0; x < w; x++) {
-        const pos = (y * w + x) * 4;
-        if (img.data[pos + 3]) continue;
-        const coord = tr([
-          g.l + ((x + 0.5) * g.w) / w,
-          g.t - ((y + 0.5) * g.h) / h,
-        ]);
-        const pixel = rgb(...coord);
-        if (!pixel || !(pixel[0] || pixel[1] || pixel[2])) continue;
-        const c = scl?.(...coord)?.[0];
-        if (c === 0 || c === 1) continue;
-        if (c === undefined) unknown++;
-        else if(classes) classes[y*w+x]=c;
-        if ([8, 9, 10].includes(c)) cloud++;
-        if (c === 3) shadow++;
-        valid++;
-        const gain=row.pan?.gains?.[y*w+x];
-        if(gain){
-          for(let c=0;c<3;c++)pixel[c]=pixel[c]*gain/128;
-          enhanced++;
+      const rowBase = y * w;
+      if(!mesh){
+        const py=g.t-(y+0.5)*scaleY;
+        const row0=Math.floor((py-r0.y0)*invDy0);
+        if(row0<r0.t||row0>=r0.b) continue;
+        const off0=(row0-r0.t)*w0;
+        let off1=-1,off2=-1,offs=-1;
+        if(isLandTile){
+          const row1=Math.floor((py-r1.y0)*invDy1), row2=Math.floor((py-r2.y0)*invDy2);
+          if(row1<r1.t||row1>=r1.b||row2<r2.t||row2>=r2.b) continue;
+          off1=(row1-r1.t)*w1; off2=(row2-r2.t)*w2;
         }
-        img.data.set(pixel.subarray(0, 3), pos);
-        img.data[pos + 3] = 255;
+        if(sRaw){
+          const rows=Math.floor((py-sRaw.y0)*invDys);
+          if(rows>=sRaw.t&&rows<sRaw.b) offs=(rows-sRaw.t)*ws;
+        }
+        for (let x = 0; x < w; x++) {
+          const idx = rowBase + x, pos = idx * 4;
+          if (out[pos + 3]) continue;
+          const c0=col0[x];
+          if(c0<0) continue;
+          let pr,pg,pb;
+          if(isLandTile){
+            const c1=col1[x], c2=col2[x];
+            if(c1<0||c2<0) continue;
+            const dn0=d0[(off0+c0)*s0], dn1=d1[(off1+c1)*s1], dn2=d2[(off2+c2)*s2];
+            if(!dn0||!dn1||!dn2) continue;
+            pr=Math.max(1,(dn0*0.0000275-0.2)*850);
+            pg=Math.max(1,(dn1*0.0000275-0.2)*850);
+            pb=Math.max(1,(dn2*0.0000275-0.2)*850);
+          }else{
+            const k=(off0+c0)*s0;
+            pr=d0[k]; pg=d0[k+1]; pb=d0[k+2];
+            if(!(pr||pg||pb)) continue;
+          }
+          let c;
+          if(sRaw){
+            const cs=cols[x];
+            if(offs>=0 && cs>=0){
+              const rawC=ds[(offs+cs)*ss];
+              c=isLandTile?landClass(rawC):rawC;
+            }else if(isLandTile) c=0;
+          }
+          if (c === 0 || c === 1) continue;
+          if (c === undefined) unknown++;
+          else if(classes) classes[idx]=c;
+          if (c >= 8 && c <= 10) cloud++;
+          if (c === 3) shadow++;
+          valid++;
+          const gain=gains?.[idx];
+          if(gain){
+            const k=gain/128;
+            pr*=k; pg*=k; pb*=k;
+            enhanced++;
+          }
+          out[pos]=pr; out[pos+1]=pg; out[pos+2]=pb; out[pos+3]=255;
+        }
+      }else{
+        const gyi=Math.min(mesh.gyN-2,Math.floor(y/mesh.step));
+        const ty=(y-gyi*mesh.step)/mesh.step, ity=1-ty;
+        const mRow0=gyi*mesh.gxN, mRow1=mRow0+mesh.gxN;
+        for (let x = 0; x < w; x++) {
+          const idx = rowBase + x, pos = idx * 4;
+          if (out[pos + 3]) continue;
+          const gxi=Math.min(mesh.gxN-2,Math.floor(x/mesh.step));
+          const tx=(x-gxi*mesh.step)/mesh.step, itx=1-tx;
+          const m00=mRow0+gxi, m10=m00+1, m01=mRow1+gxi, m11=m01+1;
+          const w00=itx*ity, w10=tx*ity, w01=itx*ty, w11=tx*ty;
+          const cx=mesh.gx[m00]*w00+mesh.gx[m10]*w10+mesh.gx[m01]*w01+mesh.gx[m11]*w11;
+          const cy=mesh.gy[m00]*w00+mesh.gy[m10]*w10+mesh.gy[m01]*w01+mesh.gy[m11]*w11;
+          const c0=Math.floor((cx-r0.x0)*invDx0), row0=Math.floor((cy-r0.y0)*invDy0);
+          if(c0<r0.l||c0>=r0.r||row0<r0.t||row0>=r0.b) continue;
+          let pr,pg,pb;
+          if(isLandTile){
+            const c1=Math.floor((cx-r1.x0)*invDx1), row1=Math.floor((cy-r1.y0)*invDy1);
+            const c2=Math.floor((cx-r2.x0)*invDx2), row2=Math.floor((cy-r2.y0)*invDy2);
+            if(c1<r1.l||c1>=r1.r||row1<r1.t||row1>=r1.b||c2<r2.l||c2>=r2.r||row2<r2.t||row2>=r2.b) continue;
+            const dn0=d0[((row0-r0.t)*w0+c0-r0.l)*s0];
+            const dn1=d1[((row1-r1.t)*w1+c1-r1.l)*s1];
+            const dn2=d2[((row2-r2.t)*w2+c2-r2.l)*s2];
+            if(!dn0||!dn1||!dn2) continue;
+            pr=Math.max(1,(dn0*0.0000275-0.2)*850);
+            pg=Math.max(1,(dn1*0.0000275-0.2)*850);
+            pb=Math.max(1,(dn2*0.0000275-0.2)*850);
+          }else{
+            const k=((row0-r0.t)*w0+c0-r0.l)*s0;
+            pr=d0[k]; pg=d0[k+1]; pb=d0[k+2];
+            if(!(pr||pg||pb)) continue;
+          }
+          let c;
+          if(sRaw){
+            const cs=Math.floor((cx-sRaw.x0)*invDxs), rows=Math.floor((cy-sRaw.y0)*invDys);
+            if(cs>=sRaw.l&&cs<sRaw.r&&rows>=sRaw.t&&rows<sRaw.b){
+              const rawC=ds[((rows-sRaw.t)*ws+cs-sRaw.l)*ss];
+              c=isLandTile?landClass(rawC):rawC;
+            }else if(isLandTile) c=0;
+          }
+          if (c === 0 || c === 1) continue;
+          if (c === undefined) unknown++;
+          else if(classes) classes[idx]=c;
+          if (c >= 8 && c <= 10) cloud++;
+          if (c === 3) shadow++;
+          valid++;
+          const gain=gains?.[idx];
+          if(gain){
+            const k=gain/128;
+            pr*=k; pg*=k; pb*=k;
+            enhanced++;
+          }
+          out[pos]=pr; out[pos+1]=pg; out[pos+2]=pb; out[pos+3]=255;
+        }
       }
     }
   }
@@ -546,10 +783,12 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
   const blob = tileThread
     ? await canvas.convertToBlob({ type, quality: 0.94 })
     : await new Promise((r) => canvas.toBlob(r, type, 0.94));
+  if(!tileThread) canvas.width = 0;
   if (!blob || blob.type !== type) throw Error("浏览器无法生成图像");
   if(classes && !unknown){
     const f={id:row.id,itemIds:plan.map(({it})=>it.id),w,h};
-    await saveFrameMask(f,g,classes,false,signal);
+    // Persist aligned mask asynchronously so frame delivery is not stalled by IDB eviction.
+    saveFrameMask(f,g,classes,false,new AbortController().signal).catch(()=>{});
   }
   return {
     id: row.id,

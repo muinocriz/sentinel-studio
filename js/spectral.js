@@ -1,6 +1,10 @@
 // Derived products always resolve the source pass, never the display JPEG.
+const sourceItemCache = new Map();
 async function sourceItems(frame, grid, signal) {
   const ids = frame.itemIds;
+  const cacheKey = JSON.stringify([frame.id, ids || frame.tiles, grid.bbox]);
+  const hit = sourceItemCache.get(cacheKey);
+  if (hit && Date.now() - hit.time < 300000) return hit.tiles;
   const start = Date.parse(frame.date + 'T00:00:00+08:00');
   const q = new URLSearchParams({
     bbox: grid.bbox.join(','), limit: 100,
@@ -10,10 +14,11 @@ async function sourceItems(frame, grid, signal) {
   let next=catalog+'?'+q;
   const seen=new Set(), items=[];
   while(next){
-    if(seen.has(next)||new URL(next).origin!==new URL(catalog).origin)
+    const abs = new URL(next, catalog).href;
+    if(seen.has(abs)||new URL(abs).origin!==new URL(catalog).origin)
       throw Error('目录分页链接异常');
-    seen.add(next);
-    const data=await catalogPage(next,signal);
+    seen.add(abs);
+    const data=await catalogPage(abs,signal);
     items.push(...data.features.filter(it=>!ids||ids.includes(it.id)));
     next=data.links?.find(l=>l.rel==='next')?.href;
   }
@@ -25,8 +30,10 @@ async function sourceItems(frame, grid, signal) {
       ids.some(id=>!row.tiles.some(t=>t.id===id)) : names.slice().sort().join()!==expected.sort().join()))
     throw Error('无法匹配原始过境及全部图幅，请重新检索取图');
   // Preserve the overlap priority of the source frame, even if STAC reordered it.
-  if(ids) return row.tiles.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
-  return planTiles(row.tiles,grid).map(({it})=>it);
+  const ordered = ids ? row.tiles.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id)) : planTiles(row.tiles,grid).map(({it})=>it);
+  sourceItemCache.set(cacheKey, { time: Date.now(), tiles: ordered });
+  while (sourceItemCache.size > 16) sourceItemCache.delete(sourceItemCache.keys().next().value);
+  return ordered;
 }
 
 function hasSource(f) {
@@ -54,6 +61,8 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
     return combined;
   }
   const planes = keys.map(()=>new Float32Array(w*h).fill(NaN));
+  const numKeys = keys.length;
+  const scaleX = grid.w / w, scaleY = grid.h / h;
   let remaining=w*h;
   for (const it of sources) {
     if(!remaining) break;
@@ -61,39 +70,98 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
     const epsg = it.properties['proj:epsg'];
     if (!epsg) throw Error('缺少图幅坐标系');
     const project = epsg===grid.epsg ? p=>p : proj4(zoneCRS(grid.epsg),zoneCRS(epsg)).forward;
-    const corners = [0,1].flatMap(i=>[0,1].map(j=>project([grid.l+i*grid.w,grid.t-j*grid.h])));
+    const corners = [
+      [grid.l,grid.t],[grid.l+grid.w/2,grid.t],[grid.l+grid.w,grid.t],
+      [grid.l,grid.t-grid.h/2],[grid.l+grid.w,grid.t-grid.h/2],
+      [grid.l,grid.t-grid.h],[grid.l+grid.w/2,grid.t-grid.h],[grid.l+grid.w,grid.t-grid.h]
+    ].map(project);
     const xs=corners.map(p=>p[0]), ys=corners.map(p=>p[1]);
     const bounds=[Math.min(...xs)-100,Math.min(...ys)-100,Math.max(...xs)+100,Math.max(...ys)+100];
-    const readers = await Promise.all(keys.map(async key=>{
+    const bands = await Promise.all(keys.map(async key=>{
       const a=it.assets[key], meta=a?.['raster:bands']?.[0];
       if (!a || (key!=='scl' && !(meta?.scale>0 && Number.isFinite(meta.offset??0))))
         throw Error('波段或反射率定标信息缺失 '+key);
       const sample=await windowData(a,bounds,spacing,signal,key==='scl'?sclAsset(it):null,readRange);
-      return (x,y)=>{
-        const dn=sample?.(x,y)?.[0];
-        if (!Number.isFinite(dn) || dn===Number(meta?.nodata??0)) return NaN;
-        return key==='scl'?(it.land?landClass(dn):dn):dn*meta.scale+(meta.offset??0);
-      };
+      const raw=sample?.raw||null;
+      return raw ? {
+        raw, data:raw.data, samples:raw.samples, rw:raw.r-raw.l,
+        invDx:1/raw.dx, invDy:1/raw.dy,
+        nodata:Number(meta?.nodata??0),
+        scale:meta?.scale||1, offset:meta?.offset??0,
+        isScl:key==='scl', isLand:!!it.land
+      } : null;
     }));
+    if(bands.some(b=>!b)) continue;
+    const mesh = makeProjector(grid,w,h,grid.epsg,epsg);
+    const tmp = new Float64Array(numKeys);
+    let colMaps;
+    if(!mesh){
+      colMaps = bands.map(b=>{
+        const map=new Int32Array(w), r=b.raw;
+        for(let x=0;x<w;x++){
+          const c=Math.floor((grid.l+(x+.5)*scaleX-r.x0)*b.invDx);
+          map[x]=c>=r.l&&c<r.r?(c-r.l):-1;
+        }
+        return map;
+      });
+    }
+    const rowOffs = new Int32Array(numKeys);
     for(let y=0;y<h;y++){
-      if(y%96===0){ await new Promise(r=>setTimeout(r,0)); signal.throwIfAborted(); }
-      for(let x=0;x<w;x++){
-        const i=y*w+x;
-        if(Number.isFinite(planes[0][i])) continue;
-        if(readRange && readers.length===4 && epsg===grid.epsg){
-          const px=grid.l+(x+.5)*grid.w/w,py=grid.t-(y+.5)*grid.h/h;
-          const a=readers[0](px,py),b=readers[1](px,py),c=readers[2](px,py),d=readers[3](px,py);
-          if(Number.isFinite(a)&&Number.isFinite(b)&&Number.isFinite(c)&&Number.isFinite(d)){
-            planes[0][i]=a;planes[1][i]=b;planes[2][i]=c;planes[3][i]=d;
+      if((y&127)===0){ await new Promise(r=>setTimeout(r,0)); signal.throwIfAborted(); }
+      const rowBase = y*w;
+      if(!mesh){
+        const py=grid.t-(y+.5)*scaleY;
+        let inRow=true;
+        for(let k=0;k<numKeys;k++){
+          const b=bands[k], r=b.raw;
+          const ry=Math.floor((py-r.y0)*b.invDy);
+          if(ry<r.t||ry>=r.b){inRow=false;break;}
+          rowOffs[k]=(ry-r.t)*b.rw;
+        }
+        if(!inRow) continue;
+        for(let x=0;x<w;x++){
+          const i=rowBase+x;
+          if(Number.isFinite(planes[0][i])) continue;
+          let ok=true;
+          for(let k=0;k<numKeys;k++){
+            const c=colMaps[k][x];
+            if(c<0){ok=false;break;}
+            const b=bands[k];
+            const dn=b.data[(rowOffs[k]+c)*b.samples];
+            if(!Number.isFinite(dn)||dn===b.nodata){ok=false;break;}
+            tmp[k]=b.isScl?(b.isLand?landClass(dn):dn):dn*b.scale+b.offset;
+          }
+          if(ok){
+            for(let k=0;k<numKeys;k++) planes[k][i]=tmp[k];
             remaining--;
           }
-          continue;
         }
-        const p=project([grid.l+(x+.5)*grid.w/w,grid.t-(y+.5)*grid.h/h]);
-        const values=readers.map(read=>read(...p));
-        if(values.every(Number.isFinite)){
-          values.forEach((v,j)=>planes[j][i]=v);
-          remaining--;
+      }else{
+        const gyi=Math.min(mesh.gyN-2,Math.floor(y/mesh.step));
+        const ty=(y-gyi*mesh.step)/mesh.step, ity=1-ty;
+        const mRow0=gyi*mesh.gxN, mRow1=mRow0+mesh.gxN;
+        for(let x=0;x<w;x++){
+          const i=rowBase+x;
+          if(Number.isFinite(planes[0][i])) continue;
+          const gxi=Math.min(mesh.gxN-2,Math.floor(x/mesh.step));
+          const tx=(x-gxi*mesh.step)/mesh.step, itx=1-tx;
+          const m00=mRow0+gxi, m10=m00+1, m01=mRow1+gxi, m11=m01+1;
+          const w00=itx*ity, w10=tx*ity, w01=itx*ty, w11=tx*ty;
+          const cx=mesh.gx[m00]*w00+mesh.gx[m10]*w10+mesh.gx[m01]*w01+mesh.gx[m11]*w11;
+          const cy=mesh.gy[m00]*w00+mesh.gy[m10]*w10+mesh.gy[m01]*w01+mesh.gy[m11]*w11;
+          let ok=true;
+          for(let k=0;k<numKeys;k++){
+            const b=bands[k], r=b.raw;
+            const c=Math.floor((cx-r.x0)*b.invDx), ry=Math.floor((cy-r.y0)*b.invDy);
+            if(c<r.l||c>=r.r||ry<r.t||ry>=r.b){ok=false;break;}
+            const dn=b.data[((ry-r.t)*b.rw+c-r.l)*b.samples];
+            if(!Number.isFinite(dn)||dn===b.nodata){ok=false;break;}
+            tmp[k]=b.isScl?(b.isLand?landClass(dn):dn):dn*b.scale+b.offset;
+          }
+          if(ok){
+            for(let k=0;k<numKeys;k++) planes[k][i]=tmp[k];
+            remaining--;
+          }
         }
       }
     }

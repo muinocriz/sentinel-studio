@@ -342,7 +342,7 @@ async function search() {
     )
       throw Error("请检查月份与间隔");
     const first = Date.parse(from + "T00:00:00+08:00"),
-      end = Date.parse(to + "T23:59:59+08:00");
+      end = Date.parse(to + "T23:59:59.999+08:00");
     if (!(first <= end && cloud >= 0 && cloud <= 100))
       throw Error("日期或云量无效");
 
@@ -383,49 +383,69 @@ async function search() {
     }
     if(!windows.length) throw Error("无可检索月份，请检查月份与日期范围（1982 年起）");
     let completed=0,count=0,currentMonth="";
-    for(const {start,last,label} of windows){
-      currentMonth=label;
-      const available=sources.filter(s=>+label.slice(0,4)>=s.year);
-      const running=available.filter(s=>!s.error);
-      if(!running.length) {
-        if(sources.some(s=>!s.error && s.year<=+to.slice(0,4))) continue;
-        break;
-      }
-      function progress(){
-        if(pages.signal.aborted) return;
-        $("note").textContent="正在查 "+label+" · 已完整查完 "+completed+"/"+windows.length+
-          " 个所选月份 · 已读取 "+count+" 个图幅 · "+available.map(s=>s.name+" "+s.state).join(" / ")+
-          " · 关闭将放弃结果";
-      }
-      running.forEach(s=>s.state="查询中");
-      progress();
-      await Promise.all(running.map(async s=>{
-        try{
-          let next=s.url+"?"+new URLSearchParams({bbox:g.bbox.join(","),
-            datetime:new Date(start).toISOString()+"/"+new Date(last).toISOString(),limit:100});
-          const seen=new Set();
-          while(next){
-            if(seen.has(next)||new URL(next).origin!==new URL(s.url).origin) throw Error("分页链接异常");
-            seen.add(next);
-            const data=await catalogPage(next,pages.signal);
+    let nextWindow=0;
+    function progress(){
+      if(pages.signal.aborted) return;
+      $("note").textContent="正在查 "+currentMonth+" · 已完整查完 "+completed+"/"+windows.length+
+        " 个所选月份 · 已读取 "+count+" 个图幅 · "+sources.map(s=>s.name+" "+(s.state||"待查")).join(" / ")+
+        " · 关闭将放弃结果";
+    }
+    const maxParallel=Math.min(4,windows.length);
+    async function runWindowWorker(){
+      while(!pages.signal.aborted){
+        const idx=nextWindow++;
+        if(idx>=windows.length) break;
+        const {start,last,label}=windows[idx];
+        currentMonth=label;
+        const available=sources.filter(s=>+label.slice(0,4)>=s.year);
+        const running=available.filter(s=>!s.stopped);
+        if(!running.length) continue;
+        running.forEach(s=>{s.state=label+" 查询中";});
+        progress();
+        let failedAny=false;
+        await Promise.all(running.map(async s=>{
+          try{
+            let next=s.url+"?"+new URLSearchParams({bbox:g.bbox.join(","),
+              datetime:new Date(start).toISOString()+"/"+new Date(last).toISOString(),limit:100});
+            const seen=new Set();
+            while(next){
+              const abs=new URL(next,s.url).href;
+              if(seen.has(abs)||new URL(abs).origin!==new URL(s.url).origin) throw Error("分页链接异常");
+              seen.add(abs);
+              const data=await catalogPage(abs,pages.signal);
+              if(pages.signal.aborted) return;
+              s.items.push(...data.features);
+              count+=data.features.length;
+              stop.disabled=!count;
+              next=data.links?.find(l=>l.rel==="next")?.href;
+              s.state=next?label+" 第 "+seen.size+" 页已读":label+" 完成";
+              progress();
+            }
+            s.streak=0;
+          }catch(error){
             if(pages.signal.aborted) return;
-            s.items.push(...data.features);
-            count+=data.features.length;
-            stop.disabled=!count;
-            next=data.links?.find(l=>l.rel==="next")?.href;
-            s.state=next?"第 "+seen.size+" 页已读":"完成";
+            failedAny=true;
+            s.streak=(s.streak||0)+1;
+            s.failedMonths=(s.failedMonths||[]);
+            s.failedMonths.push(label);
+            s.lastError=error.message;
+            if(s.streak>=3){
+              s.stopped=true;
+              s.error=label+" 连续失败后已暂停（"+error.message+"）";
+              s.state="已暂停";
+            }else{
+              s.error="部分月份失败："+s.failedMonths.slice(0,4).join("、")+(s.failedMonths.length>4?" 等"+s.failedMonths.length+"个月":"")+"（"+s.lastError+"）";
+              s.state=label+" 失败";
+            }
             progress();
           }
-        }catch(error){
-          if(pages.signal.aborted) return;
-          s.error=label+" 起中断（"+error.message+"）";
-          s.state="已中断";
-          progress();
-        }
-      }));
-      if(pages.signal.aborted) break;
-      if(!available.some(s=>s.error)) completed++;
+        }));
+        if(pages.signal.aborted) break;
+        if(!failedAny && !available.some(s=>s.stopped)) completed++;
+        progress();
+      }
     }
+    await Promise.all(Array.from({length:maxParallel},runWindowWorker));
     if(ctrl.signal.aborted) return;
     const warnings=[], grouped=[];
     for(const s of sources){

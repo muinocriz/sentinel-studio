@@ -87,6 +87,7 @@ async function landPixels(it,bounds,step,signal,mode){
         const band={red:'红光',green:'绿光',blue:'蓝光',scl:'QA_PIXEL'}[k];
         throw Error('Landsat '+band+' · '+error.message);
       })));
+  const rawBands=bands.map(b=>b?.raw||null);
   const rgb=(x,y)=>{
     const out=new Uint8ClampedArray(3);
     for(let i=0;i<3;i++){
@@ -97,7 +98,7 @@ async function landPixels(it,bounds,step,signal,mode){
     return out;
   };
   const scl=(x,y)=>[landClass(bands[3]?.(x,y)?.[0])];
-  return {rgb,scl:mode==='catalog'?null:scl};
+  return {rgb,scl:mode==='catalog'?null:scl,land:true,rawBands};
 }
 function imageryCredit(list){
   const sources=[];

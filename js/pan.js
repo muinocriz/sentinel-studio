@@ -58,22 +58,22 @@ async function panDetail(frame,g,parent,localFiles=[]){
       }catch(e){issues.push(e.message);}
     }
     if(!readers.length&&frame.id[1]!=='9'){
-      for(const id of ids){
-        signal.throwIfAborted();
-        try{const read=await archivePan(id,g,signal);if(read)readers.push(read);}
-        catch(e){issues.push(e.message);}
-      }
+      const settled=await Promise.all(ids.map(id=>archivePan(id,g,signal).catch(e=>{issues.push(e.message);return null;})));
+      signal.throwIfAborted();
+      for(const read of settled) if(read) readers.push(read);
     }
     if(!readers.length)return {reason:issues[0]||'未连接 CDSE 或无可用 B8'};
     const gains=new Uint8Array(width*height);
     let used=0;
     for(let j=0;j<height;j++){
-      if(j%128===0){await new Promise(r=>setTimeout(r,0));signal.throwIfAborted();}
+      if((j&127)===0){await new Promise(r=>setTimeout(r,0));signal.throwIfAborted();}
+      const py=g.t-(j+.5)*g.h/height, rowBase=j*width;
       for(let i=0;i<width;i++){
+        const px=g.l+(i+.5)*g.w/width;
         for(const read of readers){
-          const gain=read(g.l+(i+.5)*g.w/width,g.t-(j+.5)*g.h/height);
+          const gain=read(px,py);
           if(!Number.isFinite(gain))continue;
-          gains[j*width+i]=Math.round(128*(1+.75*(gain-1)));
+          gains[rowBase+i]=Math.round(128*(1+.75*(gain-1)));
           used++;break;
         }
       }
@@ -86,14 +86,13 @@ async function panDetail(frame,g,parent,localFiles=[]){
 }
 function panGain(pixels,stride,height,i,j){
   if(i<1||j<1||i>=stride-1||j>=height-1)return;
-  const k=j*stride+i;
-  let sum=0;
-  for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){
-    const n=pixels[k+a*stride+c];
-    if(!(n>0))return;
-    sum+=n;
-  }
-  return Math.min(1.4,Math.max(.6,9*pixels[k]/sum));
+  const k=j*stride+i, up=k-stride, dn=k+stride;
+  const p0=pixels[up-1],p1=pixels[up],p2=pixels[up+1];
+  const p3=pixels[k-1],p4=pixels[k],p5=pixels[k+1];
+  const p6=pixels[dn-1],p7=pixels[dn],p8=pixels[dn+1];
+  if(!(p0>0&&p1>0&&p2>0&&p3>0&&p4>0&&p5>0&&p6>0&&p7>0&&p8>0))return;
+  const g=9*p4/(p0+p1+p2+p3+p4+p5+p6+p7+p8);
+  return g>1.4?1.4:g<.6?.6:g;
 }
 // Local C2 Level-1 B8 + Level-2 RGB. Transfer bounded high frequencies only.
 async function panReader(file,g,signal,remote){
@@ -104,16 +103,24 @@ async function panReader(file,g,signal,remote){
       Math.abs(dx-15)>.01||Math.abs(dy+15)>.01)
     throw Error('B8 必须是带 UTM 坐标的单波段 15 米 GeoTIFF');
   const project=epsg===g.epsg?p=>p:proj4(zoneCRS(g.epsg),zoneCRS(epsg)).forward;
-  const corners=[0,1].flatMap(i=>[0,1].map(j=>project([g.l+i*g.w,g.t-j*g.h])));
+  const corners=[
+    [g.l,g.t],[g.l+g.w/2,g.t],[g.l+g.w,g.t],
+    [g.l,g.t-g.h/2],[g.l+g.w,g.t-g.h/2],
+    [g.l,g.t-g.h],[g.l+g.w/2,g.t-g.h],[g.l+g.w,g.t-g.h]
+  ].map(project);
   const xs=corners.map(p=>(p[0]-x0)/dx),ys=corners.map(p=>(p[1]-y0)/dy);
   const l=Math.max(0,Math.floor(Math.min(...xs))-3),r=Math.min(im.getWidth(),Math.ceil(Math.max(...xs))+3);
   const t=Math.max(0,Math.floor(Math.min(...ys))-3),b=Math.min(im.getHeight(),Math.ceil(Math.max(...ys))+3);
   if(l>=r||t>=b)return null;
   if((r-l)*(b-t)>32000000)throw Error('B8 窗口过大，请缩小取景');
   const [pixels]=await im.readRasters({window:[l,t,r,b],signal});
+  const stride=r-l, bh=b-t, invDx=1/dx, invDy=1/dy;
+  if(epsg===g.epsg){
+    return (x,y)=>panGain(pixels,stride,bh,Math.floor((x-x0)*invDx)-l,Math.floor((y-y0)*invDy)-t);
+  }
   return (x,y)=>{
-    const p=project([x,y]),i=Math.floor((p[0]-x0)/dx)-l,j=Math.floor((p[1]-y0)/dy)-t;
-    return panGain(pixels,r-l,b-t,i,j);
+    const p=project([x,y]);
+    return panGain(pixels,stride,bh,Math.floor((p[0]-x0)*invDx)-l,Math.floor((p[1]-y0)*invDy)-t);
   };
 }
 function openPan(){
@@ -147,11 +154,12 @@ function openPan(){
         const gain=await panReader(file,g,signal);
         if(!gain)continue;
         for(let j=0;j<height;j++){
-          if(j%96===0){await rangeDelay(1,signal);signal.throwIfAborted();}
+          if((j&127)===0){await rangeDelay(1,signal);signal.throwIfAborted();}
+          const py=g.t-(j+.5)*g.h/height, rowBase=j*width;
           for(let i=0;i<width;i++){
-            const pos=j*width+i;
+            const pos=rowBase+i;
             if(data[pos])continue;
-            const v=gain(g.l+(i+.5)*g.w/width,g.t-(j+.5)*g.h/height);
+            const v=gain(g.l+(i+.5)*g.w/width,py);
             if(v){data[pos]=v;count++;}
           }
         }
@@ -160,18 +168,21 @@ function openPan(){
       const canvas=document.createElement('canvas');
       canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d'),sources=await sourceItems(frame,grid,signal);
+      const readRange=hdRangeReader((isLowMemoryDevice()?8:32)*1024**2);
       let valid=0;
       for(let j=0;j<height;j+=128){
         signal.throwIfAborted();
         status.textContent='融合原始 RGB · '+Math.floor(j/height*100)+'%';
         const n=Math.min(128,height-j);
-        const bands=await readBands(frame,{...g,t:g.t-g.h*j/height,h:g.h*n/height},width,n,['red','green','blue'],signal,30,sources);
+        const bands=await readBands(frame,{...g,t:g.t-g.h*j/height,h:g.h*n/height},width,n,['red','green','blue'],signal,30,sources,readRange);
         const image=ctx.createImageData(width,n);
+        const outData=image.data, b0=bands[0], b1=bands[1], b2=bands[2];
         for(let i=0;i<n*width;i++){
           const v=data[j*width+i];
-          if(!v||!Number.isFinite(bands[0][i]))continue;
-          for(let c=0;c<3;c++)image.data[4*i+c]=850*bands[c][i]*(1+amount*(v-1));
-          image.data[4*i+3]=255;valid++;
+          if(!v||!Number.isFinite(b0[i]))continue;
+          const k=850*(1+amount*(v-1)), p=i*4;
+          outData[p]=k*b0[i]; outData[p+1]=k*b1[i]; outData[p+2]=k*b2[i];
+          outData[p+3]=255; valid++;
         }
         ctx.putImageData(image,0,j);
       }

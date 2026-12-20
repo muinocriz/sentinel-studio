@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.105.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.106.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.106.0 · 重采样零分配加速、STAC 并发检索与持久化 Worker 池
+
+像素拼接与四波段读带改为零分配直读及 16×16 跨带插值；分段缓存改为 LRU + Header 钉住与 GeoTIFF 实例复用；STAC 目录 4 路并发查月；瓦片 Worker 池化复用，B8 独立并发限流。待用户验收。
 
 ## 0.105.0 · 匀色计数桶直方图与 WebGPU 资源池复用
 
