@@ -79,8 +79,8 @@ function collage(){
   const initial=legacy?legacyQuarters():active().slice(0,4);
   const ids=Array.isArray(stored?.cells)?stored.cells:initial.map(i=>frames[i]?.id);
   const c=design.collage={
-    cells:Array.from({length:11},(_,i)=>ids[i]??null),
-    template:["square","row","column","nine"].includes(stored?.template)?stored.template:"square",
+    cells:Array.from({length:16},(_,i)=>ids[i]??null),
+    template:["square","row","column","nine","sixteen"].includes(stored?.template)?stored.template:"square",
     count:Number.isInteger(stored?.count)?Math.max(2,Math.min(11,stored.count)):4,
     color:/^#[a-f0-9]{6}$/i.test(String(stored?.color))?String(stored.color):"#ffffff",
     width:Number.isInteger(stored?.width)?Math.max(0,Math.min(32,stored.width)):6,
@@ -91,7 +91,7 @@ function collage(){
 }
 function collageGrid(){
   const c=collage();
-  const [cols,rows]={square:[2,2],row:[c.count,1],column:[1,c.count],nine:[3,3]}[c.template];
+  const [cols,rows]={square:[2,2],row:[c.count,1],column:[1,c.count],nine:[3,3],sixteen:[4,4]}[c.template];
   return {cols,rows,n:cols*rows};
 }
 function collageIndices(){
@@ -112,7 +112,7 @@ function editGrid(action,value,refresh=true){
       if(state.undo.length>32)state.undo.shift();
     }
     switch(action){
-      case "template": c.count=n;c.template=value;break;
+      case "template": c.count=Math.min(11,n);c.template=value;break;
       case "count": c.count=Math.min(11,Math.max(2,n+value));break;
       case "place":
         c.cells[p]=frames[value]?.id??null;
@@ -144,7 +144,7 @@ function collagePanel(){
   const btn=(name,code,sel=false,disabled=false)=>`<button type="button" ${disabled?"disabled":""} ${sel?'aria-pressed="true" style="background:#23496f;color:white"':""} onclick="${code}">${name}</button>`;
   return `<div class="line">${btn("兴趣区域","editGrid('full',false)",!c.full)}${btn("全域","editGrid('full',true)",c.full)}</div>
     <small>${c.full?"忽略兴趣框，保留原设置":framing.box()[2]===1&&framing.box()[3]===1?"当前未裁切，可在兴趣区域设置比例":"所有格子共用兴趣框"}</small>
-    <div class="line" style="flex-wrap:wrap">${Object.entries({square:"2×2",row:"单行",column:"单列",nine:"3×3"}).map(([k,v])=>btn(v,"editGrid('template','"+k+"')",c.template===k)).join("")}</div>
+    <div class="line" style="flex-wrap:wrap">${Object.entries({square:"2×2",row:"单行",column:"单列",nine:"3×3",sixteen:"4×4"}).map(([k,v])=>btn(v,"editGrid('template','"+k+"')",c.template===k)).join("")}</div>
     ${["row","column"].includes(c.template)?`<div class="line">${btn("−","editGrid('count',-1)",false,n<=2)}${n} 格${btn("＋","editGrid('count',1)",false,n>=11)}</div>`:""}
     <small>已选 ${list.filter(i=>i!==undefined).length}/${n} · 暂存 ${c.cells.slice(n).filter(Boolean).length} 格</small>
     <div class="line">${btn("补齐空格","editGrid('fill')")}${btn("日期升序","editGrid('sort')")}</div>
@@ -226,6 +226,9 @@ function canvasBlob(c, type = "image/png") {
   );
 }
 function commitOutputSettings(){
+  if ($("stillRatio") && !videoProfile()) {
+    design.still = {ratio:$("stillRatio").value,tier:$("stillTier").value,short:$("stillShort").value};
+  }
   Object.assign(design,{size:$("size").selectedOptions[0].dataset.auto?"auto":$("size").value,
     title:$("headline").value,caption:$("caption").value});
   scheduleSave();
@@ -401,7 +404,7 @@ async function output() {
     : '<label>卷帘方向<select id="direction"><option>从左到右</option><option>从右到左</option><option>从上到下</option><option>从下到上</option></select></label>';
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${sizes()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${isGrid ? "30 fps · 按日期均分前 2 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐拼图后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
+    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${stillControls()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${isGrid ? "30 fps · 按日期均分前 2 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐拼图后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
     "下载作品",
     async () => {
       if(!outputBudget(true)) return;
@@ -458,11 +461,11 @@ async function output() {
   $("headline").value =
     design.title ?? document.querySelector("h1").textContent;
   $("caption").value = design.caption ?? "";
-  if (
-    design.size &&
-    [...$("size").options].some((o) => o.value === design.size)
-  )
-    $("size").value = design.size;
+  for (const [id,key] of [["stillRatio","ratio"],["stillTier","tier"]]) {
+    const select=$(id);
+    if ([...select.options].some(o=>o.value===design.still?.[key])) select.value=design.still[key];
+  }
+  if (+design.still?.short>0) $("stillShort").value=design.still.short;
   const isMotion = () => ["mp4","webm"].includes($("format").value);
   const hint = $("result").textContent;
   let version = 0, animation;
@@ -471,8 +474,8 @@ async function output() {
   async function preview() {
     const box = $("preview"),
       n = ++version;
-    updateEnhancedSize();
     updateVideoControls();
+    if (!isMotion() && !$("size").value) { box.textContent="请填写有效的短边尺寸"; return; }
     try {
       const moving = isMotion();
       animation = null;
@@ -514,6 +517,10 @@ async function prepareExportAI(indices,onReady=()=>{}) {
   const button = $("ok"), status = $("exportAI");
   const selected = indices.filter(i => i !== undefined);
   const land=$("landExport");
+  if ($("stillRatio")) {
+    status.indices=selected;
+    if (!land.dataset.pitch) land.value="visual";
+  }
   if(land&&selected.some(i=>isLand(frames[i]))&&current?.grid){
     land.parentElement.hidden=false;
     const grid=current.grid;
@@ -529,13 +536,19 @@ async function prepareExportAI(indices,onReady=()=>{}) {
     const crop = framing.box();
     const enhanced = selected.filter(i => AI.exportLayersFor(i,crop).length);
     status.textContent = `可用 AI 超清 ${enhanced.length}/${selected.length} 张 · 含局部叠加`;
+    if ($("stillRatio")) {
+      status.enhanced=enhanced;
+      updateEnhancedSize();
+    }
     if (enhanced.length) {
+      if (!$("stillRatio")) {
       const size = $("size");
       const option = new Option();
       option.dataset.auto = "1";
       size.add(option,0);
       size.selectedIndex = 0;
       updateEnhancedSize();
+      }
       const details = document.createElement("details");
       const summary = document.createElement("summary");
       summary.textContent = "查看超清影像日期";
@@ -565,7 +578,57 @@ async function prepareExportAI(indices,onReady=()=>{}) {
   return onReady();
 }
 // Working dimensions in metres. Round the selected footprint to even pixels.
+function stillControls(){
+  return `<div class="row" id="stillOptions">
+    <label>画幅<select id="stillRatio"><option value="0">按排版比例</option>
+    <option>3:4</option><option>9:16</option><option>16:9</option><option>2.35:1</option><option>4:3</option><option>1:1</option></select></label>
+    <label>分辨率<select id="stillTier"><option value="auto">自动 · 按最佳素材</option>
+    <option value="original">原图尺寸 · 按展示帧</option>
+    ${[720,1080,1440,2160,4320,6480].map(n=>'<option value="'+n+'">短边 '+n+' px</option>').join("")}
+    <option value="custom">自定义短边</option></select></label>
+    <label style="display:none">短边（px）<input type="number" id="stillShort" min="1" step="1" value="4320"></label>
+    <span hidden><select id="size"><option data-auto="1"></option></select></span>
+  </div>`;
+}
+function updateStillSize(){
+  const status=$("exportAI"), grid=current?.grid, land=$("landExport");
+  const history=land.dataset.pitch && land.value==="history";
+  const tier=$("stillTier").value, short=$("stillShort");
+  short.parentElement.style.display=tier==="custom"?"":"none";
+  short.disabled=tier!=="custom" || !!videoProfile();
+  const [, , sw, sh]=framing.box();
+  const vertical=$("split")?.value==="v";
+  const {cols,rows}=mode===2?collageGrid():{cols:mode===1&&!vertical?2:1,rows:mode===1&&vertical?2:1};
+  const selected=status.indices?.length?status.indices:[now];
+  let source=frames[selected[0]];
+  for(const i of selected) if(frames[i].w*frames[i].h>source.w*source.h) source=frames[i];
+  let w=source.w,h=source.h;
+  if(history) {
+    w=grid.w/+land.dataset.pitch;
+    h=grid.h/+land.dataset.pitch;
+  } else if(grid && tier!=="original" && !status.dataset.original){
+    for(const i of status.enhanced||[]){
+      for(const {roi} of AI.exportLayersFor(i,framing.box())){
+        const pitch=isLand(frames[i])?(roi.step||30)/(roi.scale||3):5;
+        if(grid.w/pitch>w){w=grid.w/pitch;h=grid.h/pitch;}
+      }
+    }
+  }
+  w=Math.max(1,Math.round(w*sw))*cols;
+  h=Math.max(1,Math.round(h*sh))*rows;
+  const [a,b]=$("stillRatio").value.split(":").map(Number);
+  const ratio=a?a/b:w/h;
+  const fit=tier==="auto"||tier==="original";
+  const edge=fit?Math.max(h,w/ratio)*Math.min(1,ratio):tier==="custom"?short.valueAsNumber:+tier;
+  const width=Math.round(edge*Math.max(1,ratio)), height=Math.round(edge*Math.max(1,1/ratio));
+  const option=$("size").options[0];
+  option.value=(fit||Number.isSafeInteger(edge))&&[width,height].every(n=>Number.isSafeInteger(n)&&n>0)
+    ?width+"x"+height:"";
+  option.text=option.value;
+  $("size").dataset.cell=Math.floor(width/cols)+" × "+Math.floor(height/rows);
+}
 function updateEnhancedSize() {
+  if ($("stillRatio")) return updateStillSize();
   const size = $("size"), option = size.options[0];
   if (!option.dataset.auto) return;
   const [, , sw, sh] = framing.box();
@@ -612,7 +675,7 @@ function outputBudget(ask=false){
   const invalid=![w,h].every(v=>Number.isSafeInteger(v)&&v>0);
   const risk=mib>=Math.min(512,(navigator.deviceMemory||4)*96)||Math.max(w,h)>8192;
   box.textContent=invalid?"画幅无效，请调整比例":
-    (risk?"高负载 · ":"")+w+" × "+h+" px · 按 "+surfaces+" 个 RGBA 画布估算约 "+mib+
+    (risk?"高负载 · ":"")+w+" × "+h+" px"+(!video && $("stillRatio") && mode===2?" · 单格上限 "+$("size").dataset.cell+" px（未扣留白和边框）":"")+" · 按 "+surfaces+" 个 RGBA 画布估算约 "+mib+
     " MiB，不含解码、增强图层和编码开销"+(sequence?" · "+active().length+" 帧，JPEG 合计上限 256 MiB":"");
   box.classList.toggle("attention",risk||invalid);
   if(!ask) return;
@@ -620,6 +683,16 @@ function outputBudget(ask=false){
 }
 function updateVideoControls() {
   const profile = videoProfile();
+  if ($("stillOptions")) {
+    $("stillOptions").style.display=profile?"none":"";
+    const land=$("landExport"), kind=profile?"motion":"still";
+    if(land.dataset.kind!==kind){
+      if(land.dataset.kind) land.dataset[land.dataset.kind]=land.value;
+      land.value=land.dataset[kind]||(profile?"history":"visual");
+      land.dataset.kind=kind;
+    }
+    updateStillSize();
+  }
   outputBudget();
   $("size").parentElement.style.display = profile ? "none" : "";
   $("videoOptions").hidden = !profile;

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.90.1**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.91.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.91.0 · 静态高清导出
+
+静态图片和图文包分开选画幅与分辨率。自动档按取景内最清晰的素材和行列计算，混合来源默认视觉高清，可切换历史一致性。新增 4×4 拼图，支持原图尺寸、固定或自定义短边。视频仍使用独立设置。
 
 ## 0.90.1 · 作品导出命名
 
