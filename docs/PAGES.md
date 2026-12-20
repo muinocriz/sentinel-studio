@@ -9,6 +9,12 @@
 3. 应用资源变动时同步 index.html 的版本号和 sw.js 的缓存版本、资源清单。单纯补文档不改变应用版本。静态缓存使用批量写入，清单中的文件缺失可能导致新 Service Worker 安装失败。
 4. 使用 CDSE 时，公开客户端的回调地址需与页面显示的完整 HTTPS 路径一致，包括仓库子目录和 cdse-callback.html。不得在静态资源内加入密码或客户端密钥。
 
+## 按功能定位发布遗漏
+
+- **匀色**。核对 `js/balance.js`、`js/balance-worker.js` 和 `js/balance-gpu.js`。能用 CPU 完成处理不能证明 GPU 路径已加载。
+- **哨兵高清**。除推理 Worker 外，检查 `js/hd-png-worker.js`。后台编码不可用时可回退同步编码。
+- **Landsat**。静态清单包含 `models/landsat.json`，还需发布其引用的三个 ONNX 文件。核对[模型清单](../models/landsat.json)中的文件名和摘要。外壳缓存成功并不代表权重已下载。
+
 ## 页面仍显示旧版
 
 1. 对照右上角版本、[更新日志](../CHANGELOG.md)和 Pages 实际部署提交。文档提交可能比应用版本新。先确认正在访问正确域名及仓库路径。
