@@ -1,7 +1,7 @@
 // Cache only this project's application files. Do not intercept imagery, tokens or maps.
 const root = self.registration.scope,
   prefix = "sentinel-studio:" + root,
-  cacheName = prefix + "0.79.0";
+  cacheName = prefix + "0.80.0";
 const paths = [
   "index.html",
   "models/landsat.json",
@@ -33,6 +33,10 @@ const paths = [
   "assets/S2C_MSIL2A_20250419T031601_N0511_R118.jpg",
   "assets/S2C_MSIL2A_20250429T031601_N0511_R118.jpg",
 ].map((s) => new URL(s, root).href);
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "ACTIVATE_STUDIO_UPDATE")
+    event.waitUntil(self.skipWaiting());
+});
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches

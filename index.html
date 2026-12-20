@@ -689,7 +689,7 @@
 .headerTools a,.headerTools button{display:grid;place-items:center;color:inherit;border:0;background:none;border-radius:9px;width:36px;height:36px;padding:0}
 .headerTools a:hover,.headerTools button:hover{background:var(--soft,#e7f3ec)}
 .headerTools svg{width:20px;height:20px}
-.version{font:12px ui-monospace,monospace;color:var(--g);background:var(--soft,#e7f3ec);padding:4px 7px;border-radius:6px;margin-right:4px}
+.headerTools button.version{width:auto;white-space:nowrap;font:12px ui-monospace,monospace;color:var(--g);background:var(--soft,#e7f3ec);padding:4px 7px;border-radius:6px;margin-right:4px}
 .sun,[data-theme=dark] .moon{opacity:0;transform:rotate(-65deg) scale(.4)}
 [data-theme=dark] .sun{opacity:1;transform:none}
 .sun,.moon{transform-origin:center}
@@ -823,11 +823,16 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
     <div class="headerTools">
-      <span class="version" title="当前加载的工作台版本">v0.79.0</span>
+      <button type="button" class="version" title="检查更新" aria-controls="appUpdate">v0.80.0</button>
       <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
       <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
     </div>
   </header>
+  <aside id="appUpdate" hidden style="position:fixed;right:12px;bottom:16px;z-index:5000;width:min(360px,calc(100vw - 24px));padding:16px;background:#202927;color:white;border:1px solid #728782;border-radius:12px;box-shadow:0 6px 24px #0004">
+    <div role="status" style="margin-bottom:12px"></div>
+    <button type="button" class="pri" hidden>立即更新</button>
+    <button type="button">稍后更新</button>
+  </aside>
   <script>
 (()=>{
  const root=document.documentElement, button=document.getElementById('themeSwitch');
@@ -974,10 +979,96 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
   <script src="./js/hd.js"></script>
   <script src="./js/cdse.js"></script>
   <script>
-    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker
-        .register("./sw.js", { updateViaCache: "none" })
-        .catch(() => say("离线资源不可用，仍可在线使用"));
-    }
+    (() => {
+      const badge=document.querySelector(".version"), version=badge.textContent;
+      const panel=document.getElementById("appUpdate");
+      const [apply,later]=panel.querySelectorAll("button");
+      let reg, pending, changed=false, activating=false, timer, manual=false;
+      function show(message,ready=false){
+        panel.querySelector("div").textContent=message;
+        apply.hidden=!ready;
+        later.textContent=ready?"稍后更新":"关闭";
+        panel.hidden=false;
+      }
+      function offer(worker){
+        pending=worker;
+        manual=false;
+        badge.textContent=version+" ↑";
+        badge.title="新版已就绪，点击查看";
+        apply.textContent=changed?"刷新使用新版":"立即更新";
+        show((changed?"其他窗口已启用新版。":"发现新版本。")+"更新会刷新本页，请先保存项目，等待下载、超分及导出完成。",true);
+      }
+      later.onclick=()=>{ panel.hidden=true; manual=false; badge.focus(); };
+      badge.onclick=()=>show("此环境无法使用离线更新，请联网后通过 HTTPS 打开工坊。");
+      if(!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+      const sw=navigator.serviceWorker;
+      let controlled=!!sw.controller;
+      sw.addEventListener("controllerchange",()=>{
+        if(!controlled){controlled=true;return;}
+        clearTimeout(timer);
+        if(activating) return location.reload();
+        changed=true;
+        offer(null);
+      });
+      apply.onclick=()=>{
+        if(activating) return;
+        if(!confirm("确认已保存项目并完成当前任务？刷新将中断本页未完成的操作。")) return;
+        if(changed) return location.reload();
+        const worker=reg?.waiting || pending;
+        if(!worker || worker.state!=="installed") return show("更新状态已变化，请点击版本号重新检查。");
+        activating=true;
+        show("正在启用新版，完成后将刷新本页…");
+        function fail(){
+          activating=false;
+          show("未确认新版接管，请点击版本号重试，或关闭所有工坊窗口后重新打开。");
+        }
+        try{
+          worker.postMessage({type:"ACTIVATE_STUDIO_UPDATE"});
+          timer=setTimeout(fail,15000);
+        }catch{ fail(); }
+      };
+      const watched=new WeakSet();
+      function watch(worker){
+        if(!worker || watched.has(worker)) return;
+        watched.add(worker);
+        worker.addEventListener("statechange",()=>{
+          if(worker.state==="installed" && controlled) offer(worker);
+          if(worker.state==="activated" && manual && !changed) {
+            manual=false;
+            show("离线资源已就绪。");
+          }
+          if(worker.state==="redundant" && (manual || worker===pending) && !changed){
+            manual=false;
+            show("新版未能就绪，请联网后点击版本号重试。");
+          }
+        });
+      }
+      async function check(user){
+        if(changed || reg?.waiting) return offer(reg?.waiting);
+        if(user){manual=true;show("正在检查更新…");}
+        try{
+          if(!reg){
+            reg=await sw.register("./sw.js",{updateViaCache:"none"});
+            reg.addEventListener("updatefound",()=>watch(reg.installing));
+          }
+          watch(reg.installing);
+          if(reg.waiting) return offer(reg.waiting);
+          if(!reg.installing) await reg.update();
+          if(changed || reg.waiting) return offer(reg.waiting);
+          if(reg.installing) {
+            watch(reg.installing);
+            if(manual) show("正在准备离线资源…");
+          } else if(manual){
+            manual=false;
+            show("未发现新版本，当前为 "+version+"。");
+          }
+        }catch{
+          if(manual){manual=false;show("无法检查更新，请联网后点击版本号重试。");}
+          else if(!reg) say("离线资源不可用，仍可在线使用");
+        }
+      }
+      badge.onclick=()=>{if(!activating) check(true);};
+      check(false);
+    })();
   </script>
 </html>
