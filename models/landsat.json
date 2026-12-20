@@ -1,0 +1,17 @@
+{
+  "L5": {
+    "file": "landsat-l5-x3.onnx",
+    "size": 34486,
+    "digest": "36ed09b2e8b425aad63d3f5f8568cfc89e9b6d8824342442e4877377393daa2a"
+  },
+  "L7": {
+    "file": "landsat-l7-x3.onnx",
+    "size": 34486,
+    "digest": "b9c3c8e82ccf93cf333aaa183d78816f0fc7111168d983774999a937040851ae"
+  },
+  "OLI": {
+    "file": "landsat-oli-x3.onnx",
+    "size": 34486,
+    "digest": "cb0d28bdf4080e8df2bc2c5c175f339e7a2dca532101204985831cfd88e2070b"
+  }
+}

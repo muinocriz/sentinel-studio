@@ -27,3 +27,17 @@ python tools/landsat_sr.py model.json out/l7 --checkpoint weights.pt --sensor L7
 ```
 
 每轮更新 latest.pt，配合输出目录的 config.json 可以从已保存参数重新启动，优化器重新初始化。仅有配对数据时，可用 tools/rgbn.json 并去掉 --checkpoint 训练小型残差基线。该基线独立于上述三种模型。未提供配对数据，未执行训练、转换或精度验证。
+
+## 工坊自训的轻量 RGBN ×3 实验模型
+
+[训练数据](https://huggingface.co/datasets/lopmaybay/HP-Landsat5789-Sentinel2/tree/6c89565fcb42f05655e39eb6f36bae90fca38dff)由 lopmaybay 发布，数据卡标注 MIT。原始观测来自 USGS Landsat Collection 2。仅使用 WRS 126/046 同一区域的四份 LANDSAT_*_C02_T1_L2_*.tif，未再分发原始数据。L5 为 1986-10-30，L7 为 2001-11-16，L8 为 2013-10-08，L9 为 2025-01-02。文件摘要见 tools/train_land_lite.py。
+
+按传感器选 RGBN，排除 QA_PIXEL 低六位标记、饱和和无效反射率。以 3×3 面积均值构造 90 米输入，监督目标为同景 30 米观测。训练时随机裁切、旋转，四景共用 600 步，随后 L5、L7、L8/9 各微调 160 步。三层卷积和像素重排预测双线性插值残差，单通道修正上限为 0.035 反射率。每个模型 34486 字节，SHA-256 见 models/landsat.json。L4 无对应训练样本。
+
+**限制**：仅有单一区域四景，缺少独立验证集与真实 10 米标签。应用至 30→10 米属于跨尺度实验，未评估城市、矿山、雪地等场景的泛化能力。禁止用来确认地物变化或计算定量指数。未做浏览器、算子或精度测试。以上权重独立于 Land2Sent。
+
+复现环境为 Python 3.12、PyTorch 2.7.1 CPU、NumPy、tifffile、imagecodecs 和 ONNX。将四个原名文件放在同一目录，指定一个尚不存在的输出目录。
+
+```sh
+python tools/train_land_lite.py /path/to/scenes /path/to/output
+```
