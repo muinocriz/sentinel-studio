@@ -16,6 +16,7 @@ function showFrames(list, config) {
   off.clear();
   fav.clear();
   current = config;
+  $("supplement").hidden=!config.grid;
   frames = list.sort((a, b) => a.date.localeCompare(b.date));
   photos
     .filter((x) => x.startsWith("blob:"))
@@ -33,7 +34,7 @@ function showFrames(list, config) {
   $("scrub").max = list.length - 1;
   const city = areaPreset(config);
   const staleTitle = config.grid && city === CUSTOM_AREA &&
-    config.title === places[areaPreset(config)]?.[0] + "附近 · 自定义";
+    config.title === places[config.city]?.[0] + "附近 · 自定义";
   const title = (!staleTitle && config.title) ||
     (city === CUSTOM_AREA ? "自定义区域" : places[city][0] + "附近 · 自定义");
   document.querySelector("h1").textContent = title;
@@ -54,18 +55,47 @@ function showFrames(list, config) {
 function batchUI() {
   $("batch").innerHTML =
     '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label id="panChoice"><input type="checkbox" id="autoPan" checked> L7–9 优先融合 B8（15 米，覆盖目标宽度设置，最长边 2500 px）</label><div class="note" id="panHelp">尝试公开历史归档，已授权时 L8/9 优先请求 CDSE（消耗额度）。缺失时保留原生彩色，部分区域可能未锐化。</div><label>最低有效覆盖率（%）<input id="minCoverage" type="number" min="1" max="100" step="1" value="98" required></label><div class="note">按取图区域拼接后计算。历史影像可调至 80%，缺失区域不会自动填补。PNG 保留透明缺口，JPEG 缺口呈黑色。</div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button>';
-  if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
-    $("cloudMode").value = current.cloudMode || "full";
-  if (current?.frameFormat === "png") $("frameFormat").value = "png";
+  if (current?.grid) {
+    $("width").value=current.width;
+    $("cloudMode").value=current.cloudMode || "full";
+    $("frameFormat").value=current.frameFormat || "jpeg";
+    $("minCoverage").value=current.minCoverage ?? 98;
+    $("autoPan").checked=current.autoPan ?? true;
+    if(current.downloadSpeed) $("downloadSpeed").value=current.downloadSpeed;
+  }
+  $("progress").before(Object.assign(document.createElement("div"),{id:"appendHint",className:"note"}));
+  $("appendHint").insertAdjacentHTML("afterend",'<label id="skipLabel" hidden><input id="skipExisting" type="checkbox" checked>跳过项目已有影像</label>');
+  const existing=new Set(frames.map(f=>f.id));
+  function preflight(){
+    const compatible=canAppendDownloads(batchConfig());
+    let duplicates=0;
+    for(const input of document.querySelectorAll("#hits input")){
+      const duplicate=compatible && existing.has(results[input.value].id);
+      if(duplicate) duplicates++;
+      input.disabled=duplicate && $("skipExisting").checked;
+      if(input.disabled) input.checked=false;
+      const label=input.parentElement;
+      label.querySelector(".existingFrame")?.remove();
+      if(duplicate) label.append(Object.assign(document.createElement("strong"),{
+        className:"existingFrame",textContent:input.disabled?" · 项目已有，跳过":" · 项目已有"}));
+    }
+    $("skipLabel").hidden=!duplicates;
+    $("appendHint").hidden=!current;
+    $("appendHint").textContent=compatible
+      ? "可追加 · 已有 "+duplicates+" 张，追加时按过境 ID 保留原图及标记"
+      : (sameProjectGrid(draft.grid)?"宽度、云量统计或格式不同":"取景范围不同")+"，只能新建项目";
+  }
+  preflight();
   $("panChoice").hidden=$("panHelp").hidden=!results.some(panEligible);
   $("all").onclick = () => {
-    let a = [...document.querySelectorAll("#hits input")],
+    let a = [...document.querySelectorAll("#hits input:enabled")],
       on = a.some((e) => !e.checked);
     a.forEach((e) => (e.checked = on));
   };
   $("load").onclick = ()=>downloadRows();
-  for(const id of ["width","cloudMode","frameFormat","minCoverage","autoPan"]) $(id).addEventListener("change",()=>{
+  for(const id of ["width","cloudMode","frameFormat","minCoverage","autoPan","skipExisting"]) $(id).addEventListener("change",()=>{
     $("retryRows").hidden=true;
+    preflight();
     $("progress").textContent="配置已变更，请重新取图";
   });
 }
@@ -107,6 +137,11 @@ function downloadETA(seconds) {
   const s = Math.max(0, Math.ceil(seconds));
   return s < 60 ? s + " 秒" : Math.ceil(s / 60) + " 分钟";
 }
+function batchConfig(){
+  return {...draft,autoPan:$("autoPan").checked,minCoverage:$("minCoverage").valueAsNumber,
+    frameFormat:$("frameFormat").value,width:+$("width").value,cloudMode:$("cloudMode").value,
+    downloadSpeed:$("downloadSpeed").value};
+}
 async function downloadRows(retry=null) {
   if (queue) {
     $("load").disabled=true;
@@ -123,16 +158,19 @@ async function downloadRows(retry=null) {
     $("progress").textContent = "请先勾选日期";
     return;
   }
+  const config=batchConfig();
+  if(!retry && current && !canAppendDownloads(config) &&
+    !confirm($("appendHint").textContent+"。继续取图并另建项目？")) return;
   if (!retry && pendingDownloads && !confirm("新取图成功后将替换本页待载入的 "+pendingDownloads.list.length+" 张影像。取消可先载入。继续取图？")) return;
   const ctrl = (queue = new AbortController()),
-    config = { ...draft, autoPan:$("autoPan").checked, minCoverage, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
     list = [], failed=[],
     skipped = retry?.skipped || [], errors = [],
     progress = $("progress");
   const fields = [
-    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea,#finish"),
+    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea,#finish,#restoreGrid"),
   ];
-  fields.forEach((e) => (e.disabled = true));
+  const enabledFields=fields.filter(e=>!e.disabled);
+  enabledFields.forEach((e) => (e.disabled = true));
   const dlg=$("dlg"),toggle=$("dismiss");
   const collapse=()=>{
     const folded=dlg.classList.toggle("foldQueue");
@@ -272,7 +310,7 @@ async function downloadRows(retry=null) {
   list.sort((a, b) => order.get(a.id) - order.get(b.id));
   queue = null;
   if (!progress.isConnected) return;
-  fields.forEach((e) => (e.disabled = false));
+  enabledFields.forEach((e) => (e.disabled = false));
   dlg.preventExit=null;
   dlg.classList.remove("foldQueue");
   toggle.onclick=closeDlg;
@@ -297,7 +335,7 @@ async function downloadRows(retry=null) {
     $("retryRows").textContent=(unfinished.length?"继续未完成及失败 ":"仅重试失败 ")+failed.length+" 张";
     $("retryRows").onclick=()=>downloadRows({failed,previous:list,original,skipped});
   }
-  if (list.length) pendingDownloads = {list, config};
+  if (list.length) pendingDownloads = {list, config, skippedExisting:document.querySelectorAll("#hits input:disabled").length};
   renderPendingDownloads();
 }
 
@@ -305,7 +343,7 @@ async function downloadRows(retry=null) {
 let pendingDownloads = null;
 function renderPendingDownloads() {
   if (!pendingDownloads) return;
-  const {list,config} = pendingDownloads;
+  const {list,config,skippedExisting} = pendingDownloads;
   const dlg=$("dlg"), mode=$("loadMode"), finish=$("finish");
   const compatible=!!canAppendDownloads(config);
   $("applyArea").hidden=true;
@@ -333,6 +371,7 @@ function renderPendingDownloads() {
     const append=mode.value==="append";
     const task=dialogTask({locked:true,freeze:true});
     dlg.preventExit=()=>true;
+    const before=frames.length;
     let saved;
     try { saved=await openDownloads(list.slice(), {...config}, append); }
     catch(error){
@@ -344,6 +383,6 @@ function renderPendingDownloads() {
     draft={...current};
     task.finish("");
     dlg.close("loaded");
-    say((append?"追加去重后共 ":"已载入 ")+frames.length+" 张影像"+(saved?"":" · 未完整保存，请立即导出项目"));
+    say((append?"新增 "+(frames.length-before)+" 张 · 跳过重复 "+(skippedExisting+list.length-frames.length+before)+" 张 · 共 ":"已载入 ")+frames.length+" 张影像"+(saved?"":" · 未完整保存，请立即导出项目"));
   };
 }

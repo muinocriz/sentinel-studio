@@ -46,6 +46,7 @@ function mapInit() {
     $("city").value = CUSTOM_AREA;
     $("method").selectedIndex = 2;
     coords(null, values);
+    recognizeCenter();
     $("mapNote").textContent = "坐标已回填，请检查取景范围。";
   });
 }

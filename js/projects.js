@@ -135,12 +135,14 @@ async function switchProject(p) {
   if (current.grid) draft = { ...current };
   draw();
 }
+function sameProjectGrid(grid) {
+  return !!current?.grid && JSON.stringify(current.grid) === JSON.stringify(grid);
+}
 function canAppendDownloads(config) {
   return (
-    current?.grid &&
-    JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
-    (current.cloudMode || 'full') === config.cloudMode &&
-    (current.frameFormat || "jpeg") === config.frameFormat &&
+    sameProjectGrid(config.grid) &&
+    (current.cloudMode || 'full') === (config.cloudMode || 'full') &&
+    (current.frameFormat || "jpeg") === (config.frameFormat || "jpeg") &&
     current.width === config.width
   );
 }

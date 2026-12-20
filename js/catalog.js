@@ -92,18 +92,43 @@ function areaPreset(config) {
   }
   return config.city;
 }
-function area() {
+function recognizeCenter() {
+  const method=+$("xy").dataset.method;
+  const values=[...$("xy").querySelectorAll("input")].map(e=>e.valueAsNumber);
+  let city=CUSTOM_AREA;
+  try {
+    const grid=method ? currentGrid() : null;
+    city=Object.keys(places).map(Number).find(id=>
+      areaPreset({city:id,method,values,grid})===id) ?? CUSTOM_AREA;
+  } catch { /* An incomplete corner cannot identify a city. */ }
+  $("city").value=city;
+}
+function area(supplement=false) {
+  const initial=draft;
+  if(supplement && current?.grid) draft={...current};
   // Compute at dialog open, including for tabs left open past Beijing midnight.
   const beijingNow = Date.now() + 8 * 3600000;
   const queryDate = daysAgo => new Date(beijingNow - daysAgo * 86400000)
     .toISOString().slice(0, 10);
   modal(
-    "取景与查询影像",
+    supplement ? "为当前项目补充影像" : "取景与查询影像",
     `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月优选（避开条带风险，云量相近优先 Sentinel-2）</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权（Sentinel-2 原产品及 Landsat 8/9 B8）</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">自动联合检索 Sentinel-2 与 Landsat。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
     "查询目录",
     search,
   );
-  const initial=draft;
+  if (current?.grid) {
+    $("dims").after(Object.assign(document.createElement("button"),{
+      id:"restoreGrid",textContent:"恢复原项目范围",onclick:()=>{
+        resetPick();
+        $("city").value=areaPreset(current);
+        $("method").selectedIndex=current.method;
+        coords(null,current.values);
+        preserved=current.grid;
+        invalidate();
+      }
+    }));
+  }
+  if(supplement) $("cloud").value=draft.cloud;
   const apply=document.createElement("button");
   apply.id="applyArea";
   apply.textContent="应用取景";
@@ -151,10 +176,10 @@ function area() {
   $("dlg").oninput = (ev) => {
     if (ev.target.closest("#xy")) {
       preserved = null;
-      $("city").value = CUSTOM_AREA;
+      recognizeCenter();
       resetPick();
     }
-    if (!ev.target.closest("#hits,#batch")) invalidate();
+    if (!ev.target.closest("#hits,#batch,#loadMode")) invalidate();
   };
   coords(null, draft.values);
   $("months").value = draft.months?.join(",") || "";
@@ -184,6 +209,8 @@ function invalidate() {
   $("note").textContent="自动检索 Sentinel-2 与 Landsat · 北京时间 · 早期影像可能不连续";
   try {
     const g = currentGrid();
+    if($("restoreGrid")) $("restoreGrid").textContent=sameProjectGrid(g)
+      ? "恢复原项目范围" : "范围不同，无法追加 · 恢复原项目范围";
     mapRefresh(g);
     $("dims").textContent =
       [10,30].map(m=>(m===10?"Sentinel-2":"Landsat")+" "+Math.round(g.w/m)+" × "+Math.round(g.h/m)+" px").join(" · ")+" · EPSG:"+g.epsg;
