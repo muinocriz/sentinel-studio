@@ -1,4 +1,8 @@
 const hdWorkerURL=new URL('hd-worker.js',document.currentScript.src);
+function landModelKey(frame){
+  if(!isLand(frame))return null;
+  return {5:'L5',7:'L7',8:'OLI',9:'OLI'}[frame.id[1]]||null;
+}
 function hd(profile){
   const batch=mode===1||mode===2;
   const indices=[...new Set(layout())].filter(i=>frames[i]);
@@ -7,24 +11,27 @@ function hd(profile){
     const mixed=available.some(f=>!isLand(f));
     modal('选择高清模型',
       '<label>本次处理的数据源和倍率<select id="sourceModel">'+
+      (available.some(landModelKey)?'<option value="auto">Landsat · 内置轻量 ×3 · 10 m 网格（实验）</option>':'')+
       '<option value="local">Landsat · 本地 RGBN ×3 · 10 m 网格</option>'+
       '<option value="experimental">Landsat · SEN2SRLite ×4 · 7.5 m 网格（跨传感器实验）</option>'+
       (mixed?'<option value="s2">Sentinel-2 · ×4 · 2.5 m 网格</option>':'')+
-      '</select></label><p>×3 需自备兼容的 ONNX，例如转换后的 FENet、OmniSR 或 RDN。×4 未针对 Landsat 训练，可能产生虚假地物。像素间距不代表实测分辨率。</p>'+
+      '</select></label><p>内置 ×3 仅用同一区域四景模拟 90→30 m 训练，未验证真实 10 m 细节。×4 未针对 Landsat 训练，可能产生虚假地物。像素间距不代表实测分辨率。</p>'+
+      (available.some(f=>isLand(f)&&!landModelKey(f))?'<p>Landsat 4 无专用权重，自动模式会跳过。可选本地 ×3 或实验 ×4。</p>':'')+
       (mixed?'<p>每次仅处理选定来源，其他来源请另行处理。</p>':''),
       '下一步 · 选区',()=>hd($('sourceModel').value));
     return;
   }
-  const land=profile==='local'||profile==='experimental';
-  const scale=profile==='local'?3:4,step=land?30:10;
-  const targets=available.filter(item=>isLand(item)===land);
+  const auto=profile==='auto';
+  const land=auto||profile==='local'||profile==='experimental';
+  const scale=(auto||profile==='local')?3:4,step=land?30:10;
+  const targets=available.filter(item=>isLand(item)===land&&(!auto||landModelKey(item)));
   const f=targets[0], g=current?.grid;
   if(!indices.length) return say('请先选好要处理的影像');
   if(!f) return say('所选影像暂不支持高清');
   const crop=batch?framing.box():null;
   const region=crop && (crop[2]<1||crop[3]<1)?crop:null;
   const skipped=indices.length-targets.length;
-  let worker=null,hash=null,retry=null;
+  let worker=null,hash=null,retry=null,loadedKey=null;
   const unsaved=new Map();
   function rescue(out){
     if(!unsaved.size) return;
@@ -62,7 +69,7 @@ function hd(profile){
     worker=null;
     hash=null;
   }
-  const hint=scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
+  const hint=auto?'按卫星自动选择 ×3 · 单个模型约 34 KiB':scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
   function resetSession(){
     release();
     $('ok').textContent='开始高清推理';
@@ -71,14 +78,13 @@ function hd(profile){
   }
   processingDialog('一键高清 · '+(batch?modes[mode]+' · '+targets.length+' 张（单张估算）':f.date),
     '<fieldset id="hdOptions">'+hdRegionForm+
-    '<div id="hdGeo" aria-live="polite"></div><details ' + (scale===3?"open":"") + '><summary>本地 ONNX · ×'+scale+'</summary>'+
+    '<div id="hdGeo" aria-live="polite"></div><details ' + (auto?"hidden":scale===3?"open":"") + '><summary>本地 ONNX · ×'+scale+'</summary>'+
     '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×'+(128*scale)+'×'+(128*scale)+'）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
     '<p id="hdPlan"></p><b id="hdCache">'+hint+'</b><br><small>点击开始后自动预检、补取四波段并推理。关闭可取消。运行库由 jsDelivr 提供。尚未验证模型等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
-      if(scale===3&&!file) throw Error("请先选择本地四波段 ×3 ONNX 模型");
+      if(!auto&&scale===3&&!file) throw Error("请先选择本地四波段 ×3 ONNX 模型");
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
-      worker ??= new Worker(hdWorkerURL,{type:'module'});
       const controls=$('hdOptions');
       controls.disabled=true;
       function run(data){
@@ -103,16 +109,24 @@ function hd(profile){
           try{worker.postMessage(data,data.init?[]:[data.buffer]);}catch(e){failed(e);}
         });
       }
-      try{
+      async function ensureModel(frame){
+        const key=auto?landModelKey(frame):null;
+        if(auto&&!key)throw Error('缺少该传感器的模型');
+        if(key!==loadedKey)release();
         if(!hash){
-          status.textContent=file?'预检本地模型…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
+          signal.throwIfAborted();
+          worker ??= new Worker(hdWorkerURL,{type:'module'});
+          status.textContent=file?'预检本地模型…':auto?'预检 '+satelliteLabel(frame)+' ×3…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
-          ({hash}=await run({init:true,file,scale}));
+          ({hash}=await run({init:true,file,scale,key}));
+          loadedKey=key;
           signal.throwIfAborted();
 
-          $('hdCache').textContent='模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
+          $('hdCache').textContent=(auto?key+' ×3 · ':'')+'模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
           $('hdCache').title='SHA-256 '+hash+(quota?.quota?' · 站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB':'');
         }
+      }
+      try{
         async function generate(frame,progress,output){
           const {blob,native,previews}=await inferHD(frame,roi,run,signal,progress);
           try{
@@ -125,7 +139,7 @@ function hd(profile){
         }
         if(batch){
           let reused=0,created=0,temporary=0;
-          const signature=JSON.stringify([roi,hash]);
+          const signature=JSON.stringify([roi,profile]);
           const work=retry?.signature===signature ? retry.frames : targets;
           const remaining=new Set(work), failures=[];
           retry=null;
@@ -135,6 +149,7 @@ function hd(profile){
             const progress={set textContent(value){status.textContent=label+' · '+value;}};
             progress.textContent='检查已有版本…';
             try{
+              await ensureModel(frame);
               const prior=await AI.find(frame,roi,hash,true);
               signal.throwIfAborted();
               let saved;
@@ -151,7 +166,7 @@ function hd(profile){
             }catch(error){
               signal.throwIfAborted();
               failures.push(label+' '+error.message);
-              if(!worker) break;
+              if(!worker && !auto) break;
             }
           }
           if(remaining.size) retry={signature,frames:[...remaining]};
@@ -159,7 +174,7 @@ function hd(profile){
           rescue(out);
           const pending=remaining.size-failures.length;
           status.textContent='新增 '+created+' 张 · 跳过并复用 '+reused+' 张'+
-            (skipped?' · 其他来源或缺波段 '+skipped+' 张':'')+
+            (skipped?' · 未适配或其他来源 '+skipped+' 张':'')+
             (temporary?' · '+temporary+' 张未写入本机，请及时另存':'')+
             (pending?' · 未处理 '+pending+' 张':'')+
             (failures.length?' · 失败 '+failures.join('，'):'');
@@ -167,6 +182,7 @@ function hd(profile){
           const warning=!!(temporary||pending||skipped||failures.length);
           return {warning,repeat:retry?'重试失败及未处理项':'继续超清',summary:(warning?'请核对结果':'批量超清完成')+' · '+status.textContent};
         }
+        await ensureModel(f);
         const prior=await AI.find(f,roi,hash);
         signal.throwIfAborted();
         const saved=prior ? await AI.selectResult(f,prior,out,status) : await generate(f,status,out);
