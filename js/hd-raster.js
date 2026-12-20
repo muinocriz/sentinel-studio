@@ -75,7 +75,12 @@ function hdBudget(roi){
   const blocks=Math.ceil(w/96)*Math.ceil(h/96);
   const pad=(roi.inputSide||128)-96;
   const raw=(w+pad)*(h+pad*Math.ceil(h/384))*8;
-  const buffers=(w+pad)*(Math.min(h,384)+pad)*16+w*h*4+width*Math.min(height,384)*4;
+  const bandBytes=(w+pad)*(Math.min(h,384)+pad)*16;
+  const stripBytes=width*Math.min(height,384)*4;
+  const low=navigator.deviceMemory<=4;
+  const extra=scale===4?((low?8:40)*1024**2+
+    (low&&bandBytes>=8*1024**2?0:bandBytes)+(low&&width>4096?0:stripBytes)):0;
+  const buffers=bandBytes+w*h*4+stripBytes+extra;
   return {w,h,width,height,blocks,raw,buffers};
 }
 async function inferHD(f,roi,run,signal,status,detail){
@@ -110,6 +115,23 @@ async function inferHD(f,roi,run,signal,status,detail){
     for(const canvas of surfaces) canvas.width=0;
   }
 }
+// Share the exact stripe geometry between speculative and normal reads.
+function hdReadStripe(f,roi,sy,sources,signal,readRange){
+  const {w,h}=hdBudget(roi);
+  const pad=(roi.inputSide||128)-96,halo=pad/2,step=roi.step;
+  const rows=Math.min(h-sy,384);
+  return readBands(f,{...roi,l:roi.l-halo*step,t:roi.t+(halo-sy)*step,w:(w+pad)*step,h:(rows+pad)*step},
+    w+pad,rows+pad,['red','green','blue','nir'],signal,step,sources,readRange);
+}
+async function hdPrepareNext(frame,roi,hash,signal){
+  if(await AI.find(frame,roi,hash,true))return null;
+  signal.throwIfAborted();
+  const sources=await sourceItems(frame,current.grid,signal);
+  signal.throwIfAborted();
+  const readRange=hdRangeReader(8*1024**2);
+  const bands=await hdReadStripe(frame,roi,0,sources,signal,readRange);
+  return {sources,bands,readRange};
+}
 async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detail){
   const {w,h,width,height,blocks}=hdBudget(roi);
   const {step,scale,inputSide:side=128}=roi;
@@ -118,10 +140,15 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   const controller=new AbortController();
   const cancel=()=>controller.abort(signal.reason);
   signal.throwIfAborted();
-  const sources=await sourceItems(f,current.grid,signal);
+  const lookup=performance.now();
+  let prepared=run.prefetch?.frame===f?await run.prefetch.task:null;
+  run.prefetch=null;
+  signal.throwIfAborted();
+  const sources=prepared?.sources||await sourceItems(f,current.grid,signal);
+  run.timing.read+=performance.now()-lookup;
   signal.throwIfAborted();
   const low=navigator.deviceMemory<=4;
-  const readRange=parallel?hdRangeReader((low?8:32)*1024**2):undefined;
+  const readRange=prepared?.readRange||(parallel?hdRangeReader((low?8:32)*1024**2):undefined);
   let writer;
   const longest=Math.max(width,height);
   // Downsample from live strips before PNG assembly, never decode the result here.
@@ -144,9 +171,12 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
     let done=0,valid=0,fused=0;
     const ahead=parallel&&(!low||(w+pad)*(384+pad)*16<8*1024**2);
     function read(sy){
-      const rows=Math.min(h-sy,384);
-      return readBands(f,{...roi,l:roi.l-halo*step,t:roi.t+(halo-sy)*step,w:(w+pad)*step,h:(rows+pad)*step},
-        stride,rows+pad,['red','green','blue','nir'],controller.signal,step,sources,readRange)
+      if(!sy&&prepared){
+        const {bands}=prepared;
+        prepared=null;
+        return Promise.resolve({bands});
+      }
+      return hdReadStripe(f,roi,sy,sources,controller.signal,readRange)
         .then(bands=>({bands}),error=>({error}));
     }
     let pending,spare;
@@ -160,6 +190,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
       if(loaded.error)throw loaded.error;
       const {bands}=loaded;
       pending=ahead&&sy+384<h?read(sy+384):null;
+      if(parallel&&!low&&sy+384>=h)run.prepareNext?.();
       if(detail){
         // Apply the same gain to overlapping context rows to prevent stripe seams.
         for(let j=0;j<rows+pad;j++){

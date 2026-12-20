@@ -118,6 +118,9 @@ function hd(profile){
           try{worker.postMessage(data,data.init?[]:data.patch?[data.input.buffer,data.patch.mask.buffer]:[data.buffer]);}catch(e){failed(e);}
         });
       }
+      const lookahead=new AbortController();
+      const stopAhead=()=>lookahead.abort();
+      signal.addEventListener('abort',stopAhead,{once:true});
       const started=performance.now();
       const timing=run.timing={read:0,tiles:0,png:0};
       function elapsed(){
@@ -180,6 +183,12 @@ function hd(profile){
                 saved=await AI.selectResult(frame,prior,null,status);
                 reused++;
               }else{
+                const upcoming=work[i+1];
+                run.prepareNext=()=>{
+                  if(!upcoming||isLand(upcoming)||lookahead.signal.aborted)return;
+                  const task=hdPrepareNext(upcoming,roi,hash,lookahead.signal).catch(()=>null);
+                  run.prefetch={frame:upcoming,task};
+                };
                 saved=await generate(frame,progress,null);
                 created++;
               }
@@ -212,7 +221,13 @@ function hd(profile){
         const saved=prior ? await AI.selectResult(f,prior,out,status) : await generate(f,status,out);
         if(scale===4)status.textContent+=elapsed();
         return {warning:!saved};
-      }finally{controls.disabled=false;if(batch && frames.includes(f)) draw();}
+      }finally{
+        signal.removeEventListener('abort',stopAhead);
+        stopAhead();
+        run.prefetch=null;
+        controls.disabled=false;
+        if(batch && frames.includes(f))draw();
+      }
     },'开始高清推理');
   const area=bindHDRegion(g,photos[frames.indexOf(f)],region,step,scale,side);
   $('dlg').addEventListener('close',release,{once:true});

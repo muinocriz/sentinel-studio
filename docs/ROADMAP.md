@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.98.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.99.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.99.0 · 批量哨兵超清预读下一帧
+
+当前帧最后一带推理期间检查下一帧已有高清版本，缺失时预读首带。只预备一帧，低内存设备关闭跨帧预读。预取失败回到常规读取，退出取消后台任务。资源估算计入预读、分段缓存与后台编码。
 
 ## 0.98.0 · 后台无损 PNG 编码与超清耗时统计
 
