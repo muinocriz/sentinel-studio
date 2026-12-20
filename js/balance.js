@@ -76,6 +76,20 @@ async function balanceSample(i,policy,signal,stats){
   const scale=Math.min(1,Math.sqrt(78000/(f.w*f.h)));
   const w=Math.max(1,Math.floor(f.w*scale)),h=Math.max(1,Math.floor(f.h*scale));
   const sample={id:f.id,itemIds:f.itemIds,w,h};
+  const saved=await frameSamples(f);
+  signal.throwIfAborted();
+  const kinds=policy==='auto'?['precise','quick','rgb']:policy==='quick'?['precise','quick']:[policy];
+  for(const kind of kinds){
+    const bytes=saved[kind];
+    if(bytes?.length!==w*h*4)continue;
+    const pixels=new ImageData(new Uint8ClampedArray(bytes),w,h),mask=new Uint8Array(w*h);
+    for(let j=0;j<mask.length;j++){
+      mask[j]=bytes[j*4+3];
+      pixels.data[j*4+3]=255;
+    }
+    stats[kind]++;
+    return {pixels,mask,kind,land:isLand(f)};
+  }
   let kind='rgb',mask=null;
   const start=performance.now();
   if(policy!=='rgb'){
@@ -118,6 +132,10 @@ async function balanceSample(i,policy,signal,stats){
       if(l>28&&l<215&&(l<145||Math.max(p[k],p[k+1],p[k+2])-Math.min(p[k],p[k+1],p[k+2])>18))small[j]=5;
     }
   }
+  const packed=new Uint8Array(p);
+  for(let j=0;j<small.length;j++)packed[j*4+3]=small[j];
+  saved[kind]=packed;
+  if(f.key)await db('cache',sampleRecordKey(f),saved).catch(()=>{});
   stats.decode+=performance.now()-t;
   stats[kind]++;
   return {pixels,mask:small,land:isLand(f),kind};
@@ -150,7 +168,7 @@ function balanceLane(signal){
 
 function balancePairKey(a,b,histogram,policy){
   if(!a.itemIds?.length||!b.itemIds?.length)return null;
-  return JSON.stringify(['lut-v2',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.key,f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
+  return JSON.stringify(['lut-v3',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.key,f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
 }
 function openBalance(){
   if(mode===0) return say('请在双图对比、拼图模式或延时视频中使用自动匀色');
@@ -171,7 +189,7 @@ function openBalance(){
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
       const histogram=$('balanceMethod').selectedIndex===1;
-      const next=new Map(), skipped=[];
+      const next=new Map(), raw=new Map(), skipped=[];
         const policy=$('maskPolicy').value;
         const started=performance.now();
         const stats={mask:0,decode:0,compute:0,fetch:0,reused:0,rgb:0,quick:0,precise:0};
@@ -196,6 +214,8 @@ function openBalance(){
         let ahead=0;
         async function prepare(i){
           const frame=frames[i],key=balancePairKey(reference,frame,histogram,policy);
+          if(previous?.ref===reference&&previous.policy===policy&&previous.histogram===histogram&&previous.raw?.has(frame))
+            return {key,lut:previous.raw.get(frame)};
           const hit=key&&await cachedScl(key,[0,0,1,1],1).catch(()=>null);
           signal.throwIfAborted();
           if(hit?.data instanceof Float32Array&&hit.data.length===256)return {key,lut:hit.data};
@@ -242,6 +262,7 @@ function openBalance(){
                   if(key)await storeScl(key,[0,0,1,1],0,2,{data:lut},signal).catch(()=>{});
                 }
                 signal.throwIfAborted();
+                raw.set(frame,lut);
                 next.set(frame,lut.map(x=>x*strength));
               }catch(e){
                 if(signal.aborted)return;
@@ -261,7 +282,7 @@ function openBalance(){
         const summary='已匹配 '+next.size+' 帧 · 用时 '+((performance.now()-started)/1000).toFixed(1)+' 秒 · 复用 '+stats.reused+' · 补取 '+stats.fetch+
           ' · 分析次数（含基准与重试）精准 '+stats.precise+' / 快速 '+stats.quick+' / RGB '+stats.rgb+
           ' · 各任务累计耗时（可重叠）掩膜 '+Math.round(stats.mask)+' ms、解码采样 '+Math.round(stats.decode)+' ms、匹配 '+Math.round(stats.compute)+' ms';
-        balanceResults.set(scope,{images:next,enabled:true,summary,policy,histogram,strength,ref:reference});
+        balanceResults.set(scope,{images:next,raw,enabled:true,summary,policy,histogram,strength,ref:reference});
         draw();
         if(failures.length)return {summary:summary+' · 跳过 '+failures.length+' 帧：'+failures.join('，'),warning:true,repeat:'重新匀色'};
         $('dlg').close();
@@ -319,4 +340,38 @@ async function preciseMask(f,g,sample,signal){
   const mask=new Uint8Array(plane);
   await saveFrameMask(sample,g,mask,true,signal);
   return mask;
+}
+
+const sampleMemory=new WeakMap();
+function sampleRecordKey(f){return JSON.stringify(['rgb-class-v1',f.key,f.w,f.h]);}
+async function frameSamples(f){
+  if(!sampleMemory.has(f)){
+    const task=f.key?db('cache',sampleRecordKey(f)).catch(()=>null):null;
+    sampleMemory.set(f,Promise.resolve(task).then(data=>data||{}));
+  }
+  return sampleMemory.get(f);
+}
+function balanceSnapshot(list){
+  const index=new Map(list.map((f,i)=>[f,i]));
+  const records=[];
+  for(const [scope,r] of balanceResults){
+    if(!index.has(r.ref))continue;
+    const tables=[];
+    for(const [f,lut] of r.raw)if(index.has(f))tables.push([index.get(f),lut]);
+    if(tables.length)records.push({scope,ref:index.get(r.ref),enabled:r.enabled,policy:r.policy,
+      histogram:r.histogram,strength:r.strength,tables});
+  }
+  return records;
+}
+function restoreBalances(records,list){
+  for(const r of records||[]){
+    const ref=list[r.ref],images=new Map(),raw=new Map();
+    if(!ref)continue;
+    for(const [i,lut] of r.tables)if(list[i]){
+      raw.set(list[i],lut);
+      images.set(list[i],lut.map(x=>x*r.strength));
+    }
+    if(images.size)balanceResults.set(r.scope,{...r,ref,images,raw,summary:'已恢复 '+images.size+' 帧匀色参数'});
+  }
+  updateBalanceButton();
 }

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.99.1**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.100.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.100.0 · 匀色采样与强度分开保存
+
+原有缓存依赖固定基准帧。现在按影像复用 RGB 与分类样本，本机项目按模式恢复未乘强度的映射表、基准帧和开关。
 
 ## 0.99.1 · 导出背景跟随网页主题
 

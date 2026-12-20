@@ -46,6 +46,7 @@ function snapshot() {
   const config = current || { title: "太原城区 · 春季观察", city: 0 };
   return {
     schemaVersion: 1,
+    balance:balanceSnapshot(frames),
     design,
     title: document.querySelector("h1").textContent,
     config,
@@ -129,7 +130,9 @@ async function switchProject(p) {
 function activateProject(p,list){
   useProject(p.pid);
   design = p.design || {};
+  const order=list.slice();
   showFrames(list, p.config);
+  restoreBalances(p.balance,order);
   now = p.now || 0;
   mode = p.mode || 0;
   delay = p.delay || 900;
@@ -233,6 +236,7 @@ async function exportPack(active) {
     delete f.key;
     entries[f.file] = bytes;
   }
+  delete s.balance;
   s.schemaVersion = 2;
   entries["project.json"] = fflate.strToU8(JSON.stringify(s));
   if(!active()) return;
