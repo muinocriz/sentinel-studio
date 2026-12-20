@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.110.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.111.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.111.0 · 存储与项目包归档提速
+
+项目弹窗改轻量元数据估算；项目切换与临时帧改单事务批量 IDB；导入解析 JPEG/PNG 文件头免全图解码；`js/archive-worker.js` 离线线程承担 8 路查表 CRC32、SHA-256 与 zlib/unzlib，ZIP 导入合并单次本地头校验；AI 存储拆分为 `ai-v2` 元数据与 `ai-blob-v2` 独立图像记录（兼容旧 `ai-v1`）。待用户验收。
 
 ## 0.110.0 · 2000 帧大工作台增量渲染、低分缩略图与零重排视口
 

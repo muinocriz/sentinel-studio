@@ -10,6 +10,69 @@ function packModes(f){
   if(f.w!==small.w||f.h!==small.h)modes.push(['analysis',small,true]);
   return modes;
 }
+async function estimatePackSizes(list,level,withAI,active){
+  const balance=balanceSnapshot(list);
+  const sizes={tables:0,samples:0,masks:0,ai:0};
+  for(const r of balance) sizes.tables+=r.tables.length*1024;
+  let sampled=0,covered=0,versions=0,masksEstimated=false;
+  const g=current?.grid;
+  if(level!=='light'){
+    const keyed=[],keys=[];
+    for(let i=0;i<list.length;i++) if(list[i].key){keyed.push(i);keys.push(sampleRecordKey(list[i]));}
+    const rows=await dbGetMany('cache',keys).catch(()=>[]);
+    if(!active()) throw Error('已停止统计');
+    for(const rec of rows){
+      if(!rec) continue;
+      let hit=false;
+      for(const kind of packKinds) if(rec[kind]){sizes.samples+=rec[kind].byteLength;hit=true;}
+      if(hit) sampled++;
+    }
+  }
+  if(level==='full'&&g){
+    const keyedIdx=[],importKeys=[];
+    for(let i=0;i<list.length;i++){
+      if(list[i].key&&list[i].itemIds?.length){
+        keyedIdx.push(i);
+        importKeys.push(JSON.stringify(['import-mask-v1',list[i].key]));
+      }
+    }
+    const importRows=await dbGetMany('cache',importKeys).catch(()=>[]);
+    if(!active()) throw Error('已停止统计');
+    const coveredSet=new Set();
+    const sclQueries=[];
+    for(let j=0;j<keyedIdx.length;j++){
+      const i=keyedIdx[j],f=list[i],records=importRows[j];
+      for(const [kind,shape,precise] of packModes(f)){
+        const rec=records?.find(r=>r.kind===kind);
+        if(rec?.blob){
+          sizes.masks+=rec.blob.size;
+          coveredSet.add(i);
+        }else{
+          sclQueries.push({i,f:shape,g,precise});
+        }
+      }
+    }
+    if(sclQueries.length){
+      const sclBytes=await localFrameMaskMetaMany(sclQueries);
+      if(!active()) throw Error('已停止统计');
+      for(let k=0;k<sclQueries.length;k++){
+        if(sclBytes[k]>0){
+          sizes.masks+=Math.ceil(sclBytes[k]*0.25);
+          coveredSet.add(sclQueries[k].i);
+          masksEstimated=true;
+        }
+      }
+    }
+    covered=coveredSet.size;
+  }
+  if(withAI){
+    const aiStat=await AI.estimateSizes(list);
+    if(!active()) throw Error('已停止统计');
+    sizes.ai=aiStat.bytes;
+    versions=aiStat.versions;
+  }
+  return {balance,sizes,sampled,covered,versions,level,withAI,masksEstimated};
+}
 async function packAssets(list,level,withAI,active,progress){
   const data=[],groups=[],sizes={samples:0,masks:0,ai:0,tables:0};
   const seen=new Map();
@@ -25,12 +88,27 @@ async function packAssets(list,level,withAI,active,progress){
   const balance=balanceSnapshot(list).map(r=>({...r,tables:r.tables.map(([i,table])=>
     [i,add(new Blob([table]),'tables')])}));
   const g=current?.grid;
+  let sampleMap=null,importMaskMap=null;
+  if(level!=='light'){
+    const idx=[],keys=[];
+    for(let i=0;i<list.length;i++) if(list[i].key){idx.push(i);keys.push(sampleRecordKey(list[i]));}
+    const rows=await dbGetMany('cache',keys).catch(()=>[]);
+    sampleMap=new Map();
+    for(let j=0;j<idx.length;j++) sampleMap.set(list[idx[j]],rows[j]||{});
+  }
+  if(level==='full'&&g){
+    const idx=[],keys=[];
+    for(let i=0;i<list.length;i++) if(list[i].key&&list[i].itemIds?.length){idx.push(i);keys.push(JSON.stringify(['import-mask-v1',list[i].key]));}
+    const rows=await dbGetMany('cache',keys).catch(()=>[]);
+    importMaskMap=new Map();
+    for(let j=0;j<idx.length;j++) importMaskMap.set(list[idx[j]],rows[j]||null);
+  }
   for(const [i,f] of list.entries()){
     if(!active())throw Error('已停止整理');
     progress(i);
     const entry={i,samples:[],masks:[]};
     if(level!=='light'){
-      const samples=await frameSamples(f);
+      const samples=sampleMap?.get(f) ?? await frameSamples(f);
       for(const kind of packKinds)if(samples[kind]){
         expanded+=samples[kind].byteLength;
         entry.samples.push({kind,file:add(new Blob([samples[kind]]),'samples')});
@@ -38,13 +116,13 @@ async function packAssets(list,level,withAI,active,progress){
       if(entry.samples.length)sampled++;
     }
     if(level==='full'&&g&&f.itemIds?.length){
+      const importedRecords=importMaskMap?.get(f) ?? null;
       for(const [kind,shape,precise] of packModes(f)){
-        const mask=await projectMask(f,shape,g,precise);
+        const mask=await projectMask(f,shape,g,precise,importedRecords);
         if(!mask)continue;
         expanded+=mask.byteLength;
-        const id=await hash(mask);
+        const {out:compressed,sha256:id}=await archiveWorker.zlib(mask,{level:3,needHash:true});
         if(!seen.has(id)){
-          const compressed=fflate.zlibSync(mask,{level:3});
           seen.set(id,add(new Blob([compressed]),'masks'));
         }
         entry.masks.push({kind,w:shape.w,h:shape.h,source:isLand(f)?'QA_PIXEL':'SCL',
@@ -130,7 +208,7 @@ async function restorePackAssets(p,list,g,take){
       let cached=masks.get(m.file.name);
       if(!cached){
         const bytes=await bin(m.file,Math.ceil(size*1.1)+1024);
-        const decoded=fflate.unzlibSync(bytes,{out:new Uint8Array(size+1)});
+        const decoded=await archiveWorker.unzlib(bytes,size+1);
         packCheck(decoded.length===size&&decoded.every(v=>v<=11));
         cached={blob:new Blob([bytes]),size,sha:m.file.sha256};
         masks.set(m.file.name,cached);
@@ -177,13 +255,23 @@ async function readPackAI(group,f,g,take){
     items.push(v);
   }
   packCheck(['original','locals'].includes(group.selected)||ids.has(group.selected));
-  return {version:1,items,selected:group.selected};
+  return {version:2,items,selected:group.selected};
 }
 function savePackExtras(cache,project,g,f,entry){
   if(!entry)return;
   if(Object.keys(entry.samples).length)cache.put(entry.samples,sampleRecordKey(f));
   if(entry.masks.length)cache.put(entry.masks,JSON.stringify(['import-mask-v1',f.key]));
-  if(entry.ai)cache.put(entry.ai,JSON.stringify(['ai-v1',project,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]));
+  if(entry.ai){
+    const v2Key=JSON.stringify(['ai-v2',project,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]);
+    const metaItems=entry.ai.items.map(v=>{
+      cache.put({blob:v.blob,native:v.native,preview:v.preview||null},JSON.stringify(['ai-blob-v2',v2Key,v.id]));
+      return {
+        id:v.id,roi:v.roi,hash:v.hash,time:v.time,box:v.box,full:v.full,thumb:v.thumb||null,
+        sizes:{blob:v.blob?.size||0,native:v.native?.size||0,preview:v.preview?.size||0,thumb:v.thumb?.size||0}
+      };
+    });
+    cache.put({version:2,selected:entry.ai.selected,items:metaItems},v2Key);
+  }
 }
 function remapBalances(records,from,to){
   const index=new Map(to.map((f,i)=>[f.key,i]));
@@ -193,14 +281,14 @@ function remapBalances(records,from,to){
     .filter(r=>r.ref!==undefined&&r.tables.length);
 }
 
-async function projectMask(f,shape,g,precise){
+async function projectMask(f,shape,g,precise,cachedRecords){
   if(f.key){
-    const records=await db('cache',JSON.stringify(['import-mask-v1',f.key])).catch(()=>null);
+    const records=cachedRecords!==undefined?cachedRecords:await db('cache',JSON.stringify(['import-mask-v1',f.key])).catch(()=>null);
     const kind=precise?(shape.w===f.w&&shape.h===f.h?'precise':'analysis'):'display';
     const record=records?.find(r=>r.kind===kind);
     if(record){
       const bytes=new Uint8Array(await record.blob.arrayBuffer());
-      const data=fflate.unzlibSync(bytes,{out:new Uint8Array(shape.w*shape.h+1)});
+      const data=await archiveWorker.unzlib(bytes,shape.w*shape.h+1);
       packCheck(data.length===shape.w*shape.h);
       return data;
     }

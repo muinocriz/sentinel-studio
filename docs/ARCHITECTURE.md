@@ -23,18 +23,18 @@
 | js/catalog.js、map.js、cdse.js、根目录 cdse-callback.html | 网格与预设、目录分页、地图回填、授权回调和原产品下载 |
 | js/batch.js、tiles.js、tile-worker.js | 过境队列、COG Range 调度、拼接、SCL 窗口缓存及质量统计 |
 | js/spectral.js、balance.js、balance-worker.js、balance-gpu.js | 原始波段读取、NDVI、匀色和处理弹窗 |
-| js/hd.js、hd-region.js、hd-raster.js、hd-worker.js、hd-png-worker.js | 会话、选区与资源估算、条带读写和 WebGPU 推理 |
+| js/hd.js、hd-region.js、hd-raster.js、hd-png.js、hd-worker.js、hd-png-worker.js | 会话、选区与资源估算、条带读写、无 DOM 原生流 PNG 编码和 WebGPU 推理 |
 | tools/export_sen2sr.py、models/ | 离线转换脚本和部署用 ONNX，浏览器无需 Python |
 | js/ai-versions.js、viewport.js | AI 本机版本、叠加、对照窗口、平移缩放及旋转 |
-| js/studio.js、review.js、projects.js、project-zip.js、project-assets.js | 工作台、复核、项目恢复及 ZIP 交换 |
+| js/studio.js、review.js、projects.js、project-zip.js、project-assets.js、archive-worker.js | 工作台、复核、项目恢复、ZIP 交换及离线程校验压缩 |
 | js/framing.js、osm.js | 单幅归一化选区、现况路网与地标投影及合成 |
 | js/art.js、video.js | 图文、分屏、画布合成和视频编码 |
 
-取图的会话缓存最多保留 128 MiB 压缩影像或 256 条，当前项目、正在处理的队列与持久化缓存独立持有数据。归档逐文件计算校验并用 Blob 组合 STORE ZIP，掩膜单独无损压缩。AI 历史读取异常时必须先重读才能写入。
+取图的会话缓存最多保留 128 MiB 压缩影像或 256 条，当前项目、正在处理的队列与持久化缓存独立持有数据。归档逐文件通过 `js/archive-worker.js` 离线程计算 8 路查表 CRC32、SHA-256 与掩膜 zlib 压缩/解压并用 Blob 组合 STORE ZIP。AI 历史读取异常时必须先重读才能写入。
 
 ## 持久化边界
 
-- IndexedDB 的 projects 表存项目快照，cache 表存展示帧和独立 ai-v1 记录。AI 结果通过项目、帧键、过境和网格隔离，区域及模型摘要用于识别重复结果。
+- IndexedDB 的 projects 表存项目快照，cache 表存展示帧及拆分的 `ai-v2` 元数据与 `ai-blob-v2` 图像记录（读取兼容旧 `ai-v1` 原件）。AI 结果通过项目、帧键、过境和网格隔离，区域及模型摘要用于识别重复结果。
 - 实际 ZIP 采用 STORE，含 `project.json` 和 `frames/YYYYMMDD[_序号].jpg` 或 `.png`。导出 schemaVersion 为 3，附加文件位于 data/，兼容 v2 及 v1 的 `frames/<序号>.img`，校验值写入各帧的 sha256 字段。导入仅接受支持的版本。独立 manifest、CSV、OPFS、分卷及未来格式只读打开属于需求目标。
 - SCL 使用单独的 IndexedDB。应用外壳和默认模型分别使用 Cache Storage。会话关闭后释放高清 Worker，匀色开关和当前映射随项目保存，计算参数可跨会话复用。详细容量和有效期见 [DATA](DATA.md)。
 

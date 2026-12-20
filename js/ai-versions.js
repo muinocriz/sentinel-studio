@@ -21,7 +21,57 @@ const AI = (() => {
     const pitch=(r.step||10)/(r.scale||4);
     return [Math.max(1,Math.round(r.w/pitch)),Math.max(1,Math.round(r.h/pitch))];
   }
-  function display(v){
+  function itemSizes(v){
+    return {
+      blob:v.blob?.size||v.sizes?.blob||0,
+      native:v.native?.size||v.sizes?.native||0,
+      preview:v.preview?.size||v.sizes?.preview||0,
+      thumb:v.thumb?.size||v.sizes?.thumb||0,
+    };
+  }
+  function metaOf(v){
+    return {id:v.id,roi:v.roi,hash:v.hash,time:v.time,box:v.box,full:v.full,thumb:v.thumb||null,sizes:itemSizes(v)};
+  }
+  function blobKey(groupKey,id){
+    return JSON.stringify(['ai-blob-v2',groupKey,id]);
+  }
+  async function ensureItemBlobs(group,item){
+    if(!item || item._blobsLoaded) return item;
+    if(!item._loading){
+      item._loading=db('cache',blobKey(group.key,item.id)).then(rec=>{
+        if(!rec?.blob||!rec?.native) throw Error('AI 版本影像缓存缺失');
+        item.blob=rec.blob;
+        item.native=rec.native;
+        if(rec.preview) item.preview=rec.preview;
+        item.sizes=itemSizes(item);
+        item._blobsLoaded=true;
+        item._loading=null;
+        return item;
+      },err=>{
+        item._loading=null;
+        throw err;
+      });
+    }
+    return item._loading;
+  }
+  async function ensureBlobs(group,subset=null){
+    if(!group) return;
+    const list=(subset||group.items).filter(v=>!v._blobsLoaded);
+    if(!list.length) return;
+    const keys=list.map(v=>blobKey(group.key,v.id));
+    const rows=await dbGetMany('cache',keys);
+    for(let i=0;i<list.length;i++){
+      const rec=rows[i],item=list[i];
+      if(!rec?.blob||!rec?.native) throw Error('AI 版本影像缓存缺失');
+      item.blob=rec.blob;
+      item.native=rec.native;
+      if(rec.preview) item.preview=rec.preview;
+      item.sizes=itemSizes(item);
+      item._blobsLoaded=true;
+    }
+  }
+  function display(v,group=null){
+    if(!v._blobsLoaded) return v.thumb?url(v.thumb):THUMB_BLANK;
     if(fallback.has(v)) return url(v.blob);
     const [ow,oh]=outputPixels(v.roi);
     if(v.preview || Math.max(ow,oh)<=2048) return url(v.preview||v.blob);
@@ -40,6 +90,10 @@ const AI = (() => {
           canvas.width=w;canvas.height=h;
           canvas.getContext('2d').drawImage(bitmap,0,0,w,h);
           v.preview=await canvasBlob(canvas);
+          v.sizes=itemSizes(v);
+          if(group?.schema===2 && v.preview){
+            db('cache',blobKey(group.key,v.id),{blob:v.blob,native:v.native,preview:v.preview}).catch(()=>{});
+          }
         }catch{ fallback.add(v); }
         finally{bitmap?.close();if(canvas) canvas.width=0;}
         if(session!==state) return;
@@ -64,9 +118,10 @@ const AI = (() => {
         const high=scale>1 && Math.max(img.clientWidth,img.clientHeight)*scale*(devicePixelRatio||1)>2048;
         img.dataset.detail=high?'1':'0';
         const src=high?img.dataset.full:img.dataset.small;
-        if(img.src!==src){
+        if(src && img.src!==src){
           if(img.balanced){img.balanced.width=0;img.balanced.remove();img.balanced=null;}
           img.style.opacity='';
+          img.dataset.loadGen=String((Number(img.dataset.loadGen)||0)+1);
           img.src=src;
         }
       }
@@ -77,29 +132,49 @@ const AI = (() => {
     const session=state=new Map();
     const g=current?.grid;
     if(!g){ ready=Promise.resolve(); return; }
-    ready=Promise.all(frames.filter(f=>f.key && (isLand(f)||/^S2[A-Z]_MSIL2A_/.test(f.id))).map(async f=>{
-      const key=JSON.stringify(['ai-v1',pid,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]);
-      const group={key,items:[],selected:'original'};
-      session.set(f,group);
-      let data;
-      try {
-        data=await db('cache',key);
-      } catch {
-        group.readFailed=true;
-        return;
+    const elig=frames.filter(f=>f.key && (isLand(f)||/^S2[A-Z]_MSIL2A_/.test(f.id)));
+    if(!elig.length){ ready=Promise.resolve(); return; }
+    const v2Keys=elig.map(f=>JSON.stringify(['ai-v2',pid,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]));
+    const v1Keys=elig.map(f=>JSON.stringify(['ai-v1',pid,f.key,f.id,g.epsg,g.l,g.t,g.w,g.h]));
+    for(let i=0;i<elig.length;i++){
+      session.set(elig[i],{key:v2Keys[i],legacyKey:v1Keys[i],items:[],selected:'original',schema:2});
+    }
+    ready=dbGetMany('cache',[...v2Keys,...v1Keys]).then(rows=>{
+      if(state!==session) return;
+      let any=false;
+      for(let i=0;i<elig.length;i++){
+        const group=session.get(elig[i]);
+        const v2=rows[i], v1=rows[elig.length+i];
+        if(v2){
+          if(v2.version!==2 || !Array.isArray(v2.items)){group.readFailed=true;continue;}
+          group.schema=2;
+          group.items=v2.items.map(m=>({...m,_blobsLoaded:false}));
+          group.selected=v2.selected;
+          if(group.items.length) any=true;
+        }else if(v1){
+          if(v1.version!==1 || !Array.isArray(v1.items)){group.readFailed=true;continue;}
+          group.schema=1;
+          group.items=v1.items.map(v=>({...v,_blobsLoaded:true,sizes:itemSizes(v)}));
+          group.selected=v1.selected;
+          if(group.items.length) any=true;
+        }
       }
-      if(data && (data.version!==1 || !Array.isArray(data.items))){group.readFailed=true;return;}
-      if(data?.version===1){
-        group.items=data.items;
-        group.selected=data.selected;
-      }
-    })).then(()=>{
-      if(state===session && [...session.values()].some(group=>group.items.length)) draw();
+      if(any) draw();
+    },()=>{
+      if(state!==session) return;
+      for(const group of session.values()) group.readFailed=true;
     });
   }
-  async function persist(group){
+  async function persist(group,{writeItems=[],deleteIds=[]}={}){
     try{
-      await db('cache',group.key,{version:1,items:group.items,selected:group.selected});
+      const entries=[];
+      const toWrite=group.schema===1?group.items.filter(v=>v._blobsLoaded):writeItems;
+      for(const v of toWrite){
+        entries.push([blobKey(group.key,v.id),{blob:v.blob,native:v.native,preview:v.preview||null}]);
+      }
+      entries.push([group.key,{version:2,selected:group.selected,items:group.items.map(metaOf)}]);
+      await dbPutMany('cache',entries,deleteIds.map(id=>blobKey(group.key,id)));
+      group.schema=2;
       return true;
     }catch{
       say('AI 版本未写入本机，请另存 PNG。刷新后可能丢失本次修改');
@@ -127,27 +202,61 @@ const AI = (() => {
     const pieces=active.map(v=>{
       const [left,top,width,height]=v.box;
       const [ow,oh]=outputPixels(v.roi);
-      return '<img class="aiPatch" loading="lazy" decoding="async" data-ai-id="'+token(v)+'" src="'+escapeHTML(url(v.thumb||v.preview||(Math.max(ow,oh)>2048?v.native:v.blob)))+'" alt="" style="left:'+(left*100)+'%;top:'+(top*100)+'%;width:'+(width*100)+'%;height:'+(height*100)+'%">';
+      const thumbBlob=v.thumb||v.preview||(v._blobsLoaded?(Math.max(ow,oh)>2048?v.native:v.blob):null);
+      const src=thumbBlob?url(thumbBlob):THUMB_BLANK;
+      return '<img class="aiPatch" loading="lazy" decoding="async" data-ai-id="'+token(v)+'" src="'+escapeHTML(src)+'" alt="" style="left:'+(left*100)+'%;top:'+(top*100)+'%;width:'+(width*100)+'%;height:'+(height*100)+'%">';
     });
     return '<span class="aiThumb" role="img" aria-label="增强缩略图"><span class="aiThumbFrame" style="width:min(100cqw,calc(100cqh * '+ratio+'));height:min(100cqh,calc(100cqw / '+ratio+'))">'+
       '<img loading="lazy" decoding="async" '+thumbAttr(i)+' alt="">'+pieces.join('')+'</span></span>';
   }
+  function hydrateStagePatch(group,v){
+    const session=state, id=token(v);
+    ensureItemBlobs(group,v).then(()=>{
+      if(session!==state) return;
+      const small=display(v,group), full=url(v.blob);
+      for(const el of document.querySelectorAll('img[data-ai-id="'+id+'"]')){
+        el.dataset.small=small;
+        el.dataset.full=full;
+        if(el.classList.contains('aiPatch')){
+          if(!v.thumb) el.src=small;
+        }else{
+          if(el.balanced){el.balanced.width=0;el.balanced.remove();el.balanced=null;}
+          el.style.opacity='';
+          el.src=el.dataset.detail==='1'?full:small;
+        }
+      }
+    },()=>{});
+  }
   function source(i,side=false){
+    const group=state.get(frames[i]);
     const original='<img alt="'+escapeHTML(date(i))+'" onload="balancePreview(this,'+i+')" src="'+escapeHTML(photos[i])+'">';
     const patches=layers(i).map(v=>{
       const [x,y,w,h]=v.box.map(n=>n*100+'%');
-      const small=display(v);
-      return '<img decoding="async" onload="balancePreview(this,'+i+')" data-ai-id="'+token(v)+'" data-small="'+escapeHTML(small)+'" data-full="'+escapeHTML(url(v.blob))+'" alt="'+escapeHTML(kind(v))+'" src="'+escapeHTML(small)+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
+      if(!v._blobsLoaded && group) hydrateStagePatch(group,v);
+      const small=display(v,group);
+      const full=v._blobsLoaded?url(v.blob):small;
+      return '<img decoding="async" onload="balancePreview(this,'+i+')" data-ai-id="'+token(v)+'" data-small="'+escapeHTML(small)+'" data-full="'+escapeHTML(full)+'" alt="'+escapeHTML(kind(v))+'" src="'+escapeHTML(small)+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
     }).join('');
     return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
   }
   async function ensureRead(group){
     if(!group?.readFailed) return;
-    const data=await db('cache',group.key).catch(()=>{throw Error('无法读取历史 AI 版本，请重试，已阻止覆盖');});
-    if(data && (data.version!==1 || !Array.isArray(data.items))) throw Error('历史 AI 数据不兼容，已阻止覆盖');
+    const [v2,v1]=await dbGetMany('cache',[group.key,group.legacyKey]).catch(()=>{throw Error('无法读取历史 AI 版本，请重试，已阻止覆盖');});
+    if(v2){
+      if(v2.version!==2 || !Array.isArray(v2.items)) throw Error('历史 AI 数据不兼容，已阻止覆盖');
+      if(group.readFailed){
+        group.schema=2;
+        group.items=v2.items.map(m=>({...m,_blobsLoaded:false}));
+        group.selected=v2.selected||'original';
+        group.readFailed=false;
+      }
+      return;
+    }
+    if(v1 && (v1.version!==1 || !Array.isArray(v1.items))) throw Error('历史 AI 数据不兼容，已阻止覆盖');
     if(group.readFailed){
-      group.items=data?.items||[];
-      group.selected=data?.selected||'original';
+      group.schema=v1?1:2;
+      group.items=(v1?.items||[]).map(v=>({...v,_blobsLoaded:true,sizes:itemSizes(v)}));
+      group.selected=v1?.selected||'original';
       group.readFailed=false;
     }
   }
@@ -155,7 +264,14 @@ const AI = (() => {
     const session=state;
     await ready;
     if(session!==state) throw Error('项目已切换，请重新打开导出窗口');
-    await Promise.all(indices.map(i=>ensureRead(state.get(frames[i]))));
+    await Promise.all(indices.map(async i=>{
+      const group=state.get(frames[i]);
+      await ensureRead(group);
+      if(group && !group.readFailed){
+        const active=layers(i);
+        if(active.length) await ensureBlobs(group,active);
+      }
+    }));
     const failed=indices.filter(i=>state.get(frames[i])?.readFailed);
     if(failed.length) throw Error('AI 版本读取失败：'+failed.map(date).join('、')+'。请重新打开项目后重试。');
   }
@@ -168,13 +284,15 @@ const AI = (() => {
     await waitForExport([i]);
     const versions=exportLayersFor(i,crop);
     for(const v of versions){
-      const img=new Image();
-      img.src=url(v.blob);
-      await img.decode();
       const [l,t,r,b]=v.box;
+      const drawW=r*w, drawH=b*h;
+      const srcBlob=v.preview && Math.max(drawW,drawH)<=2048 ? v.preview : v.blob;
+      const img=new Image();
+      img.src=url(srcBlob);
+      await img.decode();
       const lut=balanceLut(i);
       const layer=lut?await balancedCanvas(img,lut):img;
-      ctx.drawImage(layer,x+l*w,y+t*h,r*w,b*h);
+      ctx.drawImage(layer,x+l*w,y+t*h,drawW,drawH);
       if(lut)layer.width=0;
     }
   }
@@ -271,13 +389,13 @@ const AI = (() => {
     const local=new Date(Date.UTC(year,month-1,day,hour+8,minute,second));
     return region+'_'+local.toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','_')+'.png';
   }
-  function show(v,out,frame){
+  function show(v,out,frame,group=null){
     const wrap=document.createElement('div'),slide=document.createElement('input');
     const ai=new Image(),native=new Image();
     ai.decoding='async';
     ai.dataset.aiId=token(v);
     ai.dataset.full=url(v.blob);
-    ai.src=ai.dataset.small=display(v); native.src=url(v.native);
+    ai.src=ai.dataset.small=display(v,group); native.src=url(v.native);
     ai.alt=kind(v);native.alt=(v.roi.step===15?'全色融合 ':'原生 ')+(v.roi.step||10)+' m';
     ai.style.width='100%';
     wrap.style.cssText='position:relative;line-height:0;margin-top:10px';
@@ -305,7 +423,7 @@ const AI = (() => {
     if(!group?.items.length) return;
     stop();mode=0;now=i;resetView();
     modal('影像版本 · '+date(i),
-      '<label>显示版本<select id="aiVersions"></select></label><div id="aiCompare"></div><button id="aiRemove">删除此版本</button><p>AI 结果仅保存在当前浏览器，不随项目 ZIP 迁移。重叠区域优先显示较新的结果。</p>',
+      '<label>显示版本<select id="aiVersions"></select></label><div id="aiCompare"></div><button id="aiRemove">删除此版本</button><p>AI 结果仅保存在当前浏览器，需要迁移时请在项目归档中勾选包含 AI。重叠区域优先显示较新的结果。</p>',
       '应用并关闭',async()=>{
         const choice=select.value;
         group.selected=choice;
@@ -314,12 +432,23 @@ const AI = (() => {
       });
     sizeDialog();
     const select=$('aiVersions'),out=$('aiCompare'),remove=$('aiRemove');
-    function preview(){
+    let previewRev=0;
+    async function preview(){
+      const rev=++previewRev;
       clearCompare();
       const item=group.items.find(v=>v.id===select.value);
       remove.hidden=!item;
-      if(item) show(item,out,frames[i]);
-      else out.textContent=select.value==='locals'?'将按各自位置叠加全部局部增强结果。':'保留原始影像，关闭 AI 叠加。';
+      if(!item){
+        out.textContent=select.value==='locals'?'将按各自位置叠加全部局部增强结果。':'保留原始影像，关闭 AI 叠加。';
+        return;
+      }
+      if(!item._blobsLoaded){
+        out.textContent='正在读取增强版本…';
+        try{ await ensureItemBlobs(group,item); }
+        catch(err){ if(rev===previewRev && out.isConnected) out.textContent=err.message; return; }
+        if(rev!==previewRev || !out.isConnected || !$('dlg').open) return;
+      }
+      show(item,out,frames[i],group);
     }
     function options(){
       select.replaceChildren(new Option('原始影像','original'));
@@ -341,11 +470,15 @@ const AI = (() => {
       const locals=items.filter(v=>!v.full);
       if(selected==='locals' && locals.length<2) selected=locals[0]?.id||'original';
       remove.disabled=$('ok').disabled=true;
-      const ok=await persist({...group,items,selected});
+      const nextGroup={...group,items,selected};
+      const ok=await persist(nextGroup,{deleteIds:[item.id]});
       remove.disabled=false;
       if(ok){
-        Object.assign(group,{items,selected});
-        release(item.blob);release(item.native);release(item.preview);release(item.thumb);
+        Object.assign(group,{items,selected,schema:2});
+        if(item.blob) release(item.blob);
+        if(item.native) release(item.native);
+        if(item.preview) release(item.preview);
+        if(item.thumb) release(item.thumb);
         if(state.get(frames[i])===group) draw();
       }
       if(!select.isConnected || !$('dlg').open) return;
@@ -359,12 +492,14 @@ const AI = (() => {
   function key(roi,hash){return [hash+(roi.step===15?'-pan15':roi.inputSide===160?'-160':''),roi.l,roi.t,roi.w,roi.h].join(':');}
   async function find(f,roi,hash,allowCover=false){
     await ready;
-    await ensureRead(state.get(f));
-    const items=state.get(f)?.items;
+    const group=state.get(f);
+    await ensureRead(group);
+    const items=group?.items;
     const exact=items?.find(v=>v.id===key(roi,hash));
-    if(exact || !allowCover) return exact;
-    return items?.find(({hash:model,roi:r})=>model===hash && (r.inputSide||128)===(roi.inputSide||128) && (r.step||10)===(roi.step||10) && (r.scale||4)===(roi.scale||4) &&
-      r.l<=roi.l && r.t>=roi.t && r.l+r.w>=roi.l+roi.w && r.t-r.h<=roi.t-roi.h);
+    const hit=exact || (allowCover ? items?.find(({hash:model,roi:r})=>model===hash && (r.inputSide||128)===(roi.inputSide||128) && (r.step||10)===(roi.step||10) && (r.scale||4)===(roi.scale||4) &&
+      r.l<=roi.l && r.t>=roi.t && r.l+r.w>=roi.l+roi.w && r.t-r.h<=roi.t-roi.h) : null);
+    if(hit && !hit._blobsLoaded) await ensureItemBlobs(group,hit);
+    return hit;
   }
   async function selectResult(f,v,out,status){
     const group=state.get(f);
@@ -375,8 +510,8 @@ const AI = (() => {
     group.selected=v.id;
     group.readFailed=false;
     if(out && !v.full && group.items.filter(item=>!item.full).length>1 && !reused) group.selected='locals';
-    const saved=persist(group);
-    if(out?.isConnected && $('dlg').open) show(v,out,f);
+    const saved=persist(group,{writeItems:reused?[]:[v]});
+    if(out?.isConnected && $('dlg').open) show(v,out,f,group);
     if(out && frames[now]===f){mode=0;resetView();}
     if(out) draw();
     const persisted=await saved;
@@ -388,19 +523,35 @@ const AI = (() => {
     const original=await canvasBlob(native);
     const box=[(roi.l-g.l)/g.w,(g.t-roi.t)/g.h,roi.w/g.w,roi.h/g.h];
     const v={id:key(roi,hash),roi,hash,time:Date.now(),box,blob,...previews,native:original,
-      full:roi.w===g.w && roi.h===g.h};
+      full:roi.w===g.w && roi.h===g.h,_blobsLoaded:true};
+    v.sizes=itemSizes(v);
     return selectResult(f,v,out,status);
   }
   function selectedFile(frame){
     const group=state.get(frame);
     const item=group?.items.find(v=>v.id===group.selected);
-    return item && {blob:item.blob,name:pngName(frame)};
+    return item?.blob && {blob:item.blob,name:pngName(frame)};
   }
   async function archiveGroup(f){
     await ready;
     const group=state.get(f);
     await ensureRead(group);
+    if(group?.items.length) await ensureBlobs(group);
     return group;
   }
-  return {archiveGroup,versionKey:key,selectedFile,detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
+  async function estimateSizes(list){
+    await ready;
+    let bytes=0,versions=0;
+    for(const f of list){
+      const group=state.get(f);
+      if(!group?.items.length) continue;
+      for(const v of group.items){
+        const s=itemSizes(v);
+        bytes+=s.blob+s.native+s.preview+s.thumb;
+        versions++;
+      }
+    }
+    return {bytes,versions};
+  }
+  return {archiveGroup,estimateSizes,versionKey:key,selectedFile,detail,waitForExport,exportLayersFor,restore,badge,layers,thumbnail,source,overlay,manage,save,find,selectResult};
 })();

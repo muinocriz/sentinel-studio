@@ -823,3 +823,29 @@ async function localFrameMask(f,g,precise){
   const mask=await cachedScl(frameMaskKey(f,g,precise),[0,0,1,1],1).catch(()=>null);
   return mask?.data?.length===f.w*f.h?mask.data:null;
 }
+async function localFrameMaskMetaMany(entries){
+  if(!entries.length) return [];
+  const db=await openSclDatabase().catch(()=>null);
+  if(!db) return entries.map(()=>0);
+  const nowTs=Date.now();
+  return new Promise(resolve=>{
+    const out=new Array(entries.length).fill(0);
+    const tx=db.transaction('meta','readonly');
+    const idx=tx.objectStore('meta').index('asset');
+    for(let i=0;i<entries.length;i++){
+      const {f,g,precise}=entries[i];
+      if(!f.itemIds?.length) continue;
+      const expected=f.w*f.h;
+      const asset=frameMaskKey(f,g,precise);
+      const slot=i;
+      idx.getAll(asset).onsuccess=e=>{
+        const match=e.target.result.find(m=>nowTs-m.time<sclLifetime &&
+          m.min<=1.02 && 1.02<m.max && m.bytes===expected);
+        if(match) out[slot]=match.bytes;
+      };
+    }
+    tx.oncomplete=()=>resolve(out);
+    tx.onabort=()=>resolve(out);
+    tx.onerror=()=>resolve(out);
+  });
+}

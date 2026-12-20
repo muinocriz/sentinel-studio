@@ -40,6 +40,35 @@ async function db(table, key, value) {
     tx.onerror = () => no(tx.error || r.error);
   });
 }
+async function dbGetMany(table, keys) {
+  if (!keys.length) return [];
+  const d = await getDB();
+  return new Promise((ok, no) => {
+    const tx = d.transaction(table, "readonly"),
+      s = tx.objectStore(table);
+    const out = new Array(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const idx = i;
+      s.get(keys[idx]).onsuccess = (e) => { out[idx] = e.target.result; };
+    }
+    tx.oncomplete = () => ok(out);
+    tx.onabort = () => no(tx.error);
+    tx.onerror = () => no(tx.error);
+  });
+}
+async function dbPutMany(table, entries, deleteKeys = []) {
+  if (!entries.length && !deleteKeys.length) return;
+  const d = await getDB();
+  return new Promise((ok, no) => {
+    const tx = d.transaction(table, "readwrite"),
+      s = tx.objectStore(table);
+    for (const [k, v] of entries) s.put(v, k);
+    for (const k of deleteKeys) s.delete(k);
+    tx.oncomplete = () => ok();
+    tx.onabort = () => no(tx.error);
+    tx.onerror = () => no(tx.error);
+  });
+}
 async function cacheFrame(f) {
   try {
     const {temporary,...record}=f;
@@ -115,7 +144,15 @@ async function protectProject(){
   if(!ready) return;
   clearTimeout(saveTimer);
   do {
-    for(const frame of frames.filter(f=>f.temporary)) await cacheFrame(frame);
+    const temps = frames.filter(f => f.temporary);
+    if (temps.length) {
+      try {
+        await dbPutMany("cache", temps.map(({ temporary, ...record }) => [record.key, record]));
+        for (const f of temps) delete f.temporary;
+      } catch {
+        for (const frame of temps) await cacheFrame(frame);
+      }
+    }
     if(await persist()) return;
     if(confirm("当前项目未完整保存。确定重试保存，取消查看备份选项。")) continue;
     if(confirm("是否先导出项目包？取消后可选择保留或放弃修改。")){
@@ -127,13 +164,25 @@ async function protectProject(){
   } while(true);
 }
 async function switchProject(p) {
-  const list = [];
-  for (const f of p.frames) {
-    if (f.url && sample.some((x) => x.url === f.url)) list.push(f);
+  const sampleUrls = new Set(sample.map((x) => x.url));
+  const missingIdx = [], keys = [];
+  const list = new Array(p.frames.length);
+  for (let i = 0; i < p.frames.length; i++) {
+    const f = p.frames[i];
+    if (f.url && sampleUrls.has(f.url)) list[i] = f;
     else {
-      const hit = await restoreFrame(f.key);
+      missingIdx.push(i);
+      keys.push(f.key);
+    }
+  }
+  if (keys.length) {
+    const hits = await dbGetMany("cache", keys).catch(() => null);
+    if (!hits) throw Error("项目缓存读取失败，请重试或重新导入完整包");
+    for (let j = 0; j < missingIdx.length; j++) {
+      const hit = hits[j];
       if (!hit) throw Error("项目缺少缓存，请重新导入完整包");
-      list.push({ ...hit, ...f });
+      const idx = missingIdx[j];
+      list[idx] = { ...hit, ...p.frames[idx] };
     }
   }
   await protectProject();
@@ -208,6 +257,41 @@ function frameExtension(bytes) {
   if ([137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)) return "png";
   throw Error("项目图片格式不支持，请使用 JPEG 或 PNG");
 }
+function parseImageDimensions(bytes) {
+  if (!bytes || bytes.byteLength < 24) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // PNG IHDR
+  if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 &&
+      bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10 &&
+      bytes[12] === 73 && bytes[13] === 72 && bytes[14] === 68 && bytes[15] === 82) {
+    const w = view.getUint32(16), h = view.getUint32(20);
+    return w > 0 && h > 0 ? [w, h] : null;
+  }
+  // JPEG SOF0..SOF15 (excluding DHT/DAC/JPG)
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let pos = 2;
+    const len = bytes.byteLength;
+    while (pos + 3 < len) {
+      if (bytes[pos] !== 0xff) return null;
+      while (pos < len && bytes[pos] === 0xff) pos++;
+      if (pos >= len) return null;
+      const marker = bytes[pos++];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (marker === 0xd9 || marker === 0xda) return null;
+      if (pos + 2 > len) return null;
+      const segLen = view.getUint16(pos);
+      if (segLen < 2 || pos + segLen > len) return null;
+      if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf)) {
+        if (segLen < 7) return null;
+        const h = view.getUint16(pos + 3), w = view.getUint16(pos + 5);
+        return w > 0 && h > 0 ? [w, h] : null;
+      }
+      pos += segLen;
+    }
+  }
+  return null;
+}
 async function exportPack(active) {
   const note=$("packNote");
   const counts = new Map();
@@ -220,13 +304,14 @@ async function exportPack(active) {
     if(note) note.textContent="读取并校验 "+(i+1)+" / "+sources.length;
     const blob =
       sources[i].blob || (await (await fetch(sources[i].url)).blob());
-    const bytes = new Uint8Array(await blob.slice(0,16).arrayBuffer());
+    const buf = await blob.arrayBuffer();
+    const head = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
     const day = f.date.replaceAll("-", "");
     if (!/^\d{8}$/.test(day)) throw Error("影像日期无效");
     const n = (counts.get(day) || 0) + 1;
     counts.set(day, n);
-    f.file = "frames/" + day + (n > 1 ? "_" + n : "") + "." + frameExtension(bytes);
-    f.sha256 = await writer.add(f.file,blob);
+    f.file = "frames/" + day + (n > 1 ? "_" + n : "") + "." + frameExtension(head);
+    f.sha256 = await writer.add(f.file, blob, buf);
     delete f.url;
     delete f.key;
 
@@ -256,11 +341,21 @@ async function exportPack(active) {
     (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + (s.frames[0]?.date || "empty") + ".s2proj.zip",
   );
 }
-async function localFrame(blob, f) {
-  const b = await createImageBitmap(blob);
-  let w = b.width,
+async function localFrame(blob, f, knownBytes = null) {
+  let dims = knownBytes ? parseImageDimensions(knownBytes) : null;
+  if (!dims) {
+    const head = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
+    dims = parseImageDimensions(head);
+  }
+  let w, h;
+  if (dims) {
+    [w, h] = dims;
+  } else {
+    const b = await createImageBitmap(blob);
+    w = b.width;
     h = b.height;
-  b.close();
+    b.close();
+  }
   if (!w || !h || w * h > 50e6) throw Error("单幅影像过大");
   if (!/^\d{4}-\d\d-\d\d$/.test(f.date) || !Number.isFinite(Date.parse(f.date)))
     throw Error("日期无效");
@@ -309,7 +404,7 @@ async function readPack(file,merging=false) {
     const {bytes,blob}=await take(f.file,f.sha256);
     const ext=frameExtension(bytes);
     if(p.schemaVersion>=2&&!f.file.endsWith('.'+ext))throw Error('图片格式不匹配');
-    list.push(await localFrame(blob.slice(0,blob.size,ext==='png'?'image/png':'image/jpeg'),f));
+    list.push(await localFrame(blob.slice(0,blob.size,ext==='png'?'image/png':'image/jpeg'),f,bytes));
   }
   config.title = String(p.title).slice(0, 64);
   const c = p.config;
@@ -503,15 +598,14 @@ async function project() {
     const list=frames.slice();
     const format=n=>(n/1048576).toFixed(2)+' MiB';
     try{
-      const a=await packAssets(list,tier,include,active,i=>{
-        size.textContent='统计归档内容 '+(i+1)+' / '+list.length;
-      });
+      size.textContent='统计归档内容…';
+      const a=await estimatePackSizes(list,tier,include,active);
       if(!active())return;
       const base=list.reduce((n,f)=>n+(f.blob?.size||0),0);
       const s=a.sizes,total=base+s.tables+s.samples+s.masks+s.ai;
       size.textContent=packDescription(a,list.length)+'。原片 '+(list.some(f=>!f.blob)?'样例待读取':format(base))+
-        ' · 映射 '+format(s.tables)+' · 采样 '+format(s.samples)+' · 掩膜 '+format(s.masks)+
-        ' · AI '+format(s.ai)+' · 已统计 '+format(total)+'（不含清单和 ZIP 目录）'+(total>=packLimit?'，超限，请降低档位':'');
+        ' · 映射 '+format(s.tables)+' · 采样 '+format(s.samples)+' · 掩膜 '+(a.masksEstimated?'约 ':'')+format(s.masks)+
+        ' · AI '+format(s.ai)+' · 预计 '+format(total)+'（不含清单和 ZIP 目录）'+(total>=packLimit?'，超限，请降低档位':'');
     }catch(e){if(active())size.textContent='统计失败 · '+e.message;}
   }
   level.onchange=ai.onchange=estimate;
