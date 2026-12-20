@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.95.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.96.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.96.0 · 哨兵超清提前读取下一条带
+
+原流程逐带等待读取。哨兵 ×4 在推理期间预读下一带，同帧合并重复分段请求，低内存限制缓存和预读。保留原投影、像素中心和四波段有效性判断。
 
 ## 0.95.0 · 精准匀色复用图幅索引并提前采样
 

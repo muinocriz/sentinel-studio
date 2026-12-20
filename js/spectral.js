@@ -33,7 +33,7 @@ function hasSource(f) {
   return current?.grid?.bbox && (isLand(f)||/^S2[A-Z]_MSIL2A_/.test(f.id));
 }
 
-async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=null) {
+async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=null,readRange=undefined) {
   sources ??= await sourceItems(frame,current.grid,signal);
   // Limit decoded native windows while keeping output pixel centres on one grid.
   if(grid.w*grid.h>1600000000 && (h>1||w>1)){
@@ -45,7 +45,7 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
         ? {...grid,t:grid.t-offset*grid.h/h,h:length*grid.h/h}
         : {...grid,l:grid.l+offset*grid.w/w,w:length*grid.w/w};
       const width=vertical?w:length, height=vertical?length:h;
-      const part=await readBands(frame,sub,width,height,keys,signal,spacing,sources);
+      const part=await readBands(frame,sub,width,height,keys,signal,spacing,sources,readRange);
       part.forEach((plane,c)=>{
         for(let y=0;y<height;y++)
           combined[c].set(plane.subarray(y*width,(y+1)*width),vertical?(y+offset)*w:y*w+offset);
@@ -68,7 +68,7 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
       const a=it.assets[key], meta=a?.['raster:bands']?.[0];
       if (!a || (key!=='scl' && !(meta?.scale>0 && Number.isFinite(meta.offset??0))))
         throw Error('波段或反射率定标信息缺失 '+key);
-      const sample=await windowData(a,bounds,spacing,signal,key==='scl'?sclAsset(it):null);
+      const sample=await windowData(a,bounds,spacing,signal,key==='scl'?sclAsset(it):null,readRange);
       return (x,y)=>{
         const dn=sample?.(x,y)?.[0];
         if (!Number.isFinite(dn) || dn===Number(meta?.nodata??0)) return NaN;
@@ -80,6 +80,15 @@ async function readBands(frame, grid, w, h, keys, signal, spacing=10, sources=nu
       for(let x=0;x<w;x++){
         const i=y*w+x;
         if(Number.isFinite(planes[0][i])) continue;
+        if(readRange && readers.length===4 && epsg===grid.epsg){
+          const px=grid.l+(x+.5)*grid.w/w,py=grid.t-(y+.5)*grid.h/h;
+          const a=readers[0](px,py),b=readers[1](px,py),c=readers[2](px,py),d=readers[3](px,py);
+          if(Number.isFinite(a)&&Number.isFinite(b)&&Number.isFinite(c)&&Number.isFinite(d)){
+            planes[0][i]=a;planes[1][i]=b;planes[2][i]=c;planes[3][i]=d;
+            remaining--;
+          }
+          continue;
+        }
         const p=project([grid.l+(x+.5)*grid.w/w,grid.t-(y+.5)*grid.h/h]);
         const values=readers.map(read=>read(...p));
         if(values.every(Number.isFinite)){

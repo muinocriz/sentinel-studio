@@ -114,7 +114,14 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   const {w,h,width,height,blocks}=hdBudget(roi);
   const {step,scale,inputSide:side=128}=roi;
   const pad=side-96,halo=pad/2,blockSize=side*scale,margin=halo*scale;
+  const parallel=scale===4&&!isLand(f);
+  const controller=new AbortController();
+  const cancel=()=>controller.abort(signal.reason);
+  signal.throwIfAborted();
   const sources=await sourceItems(f,current.grid,signal);
+  signal.throwIfAborted();
+  const low=navigator.deviceMemory<=4;
+  const readRange=parallel?hdRangeReader((low?8:32)*1024**2):undefined;
   const writer=hdPNG(width,height);
   const longest=Math.max(width,height);
   // Downsample from live strips before PNG assembly, never decode the result here.
@@ -128,15 +135,27 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
       levels.push({ctx,name});
     }catch{ /* Optional display cache. */ }
   }
+  signal.addEventListener('abort',cancel,{once:true});
   try{
     const previews={};
     const stride=w+pad;
     let done=0,valid=0,fused=0;
+    const ahead=parallel&&(!low||(w+pad)*(384+pad)*16<8*1024**2);
+    function read(sy){
+      const rows=Math.min(h-sy,384);
+      return readBands(f,{...roi,l:roi.l-halo*step,t:roi.t+(halo-sy)*step,w:(w+pad)*step,h:(rows+pad)*step},
+        stride,rows+pad,['red','green','blue','nir'],controller.signal,step,sources,readRange)
+        .then(bands=>({bands}),error=>({error}));
+    }
+    let pending;
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
-      const bands=await readBands(f,{...roi,l:roi.l-halo*step,t:roi.t+(halo-sy)*step,w:(w+pad)*step,h:(rows+pad)*step},
-        stride,rows+pad,['red','green','blue','nir'],signal,step,sources);
+      const loaded=await (pending||read(sy));
+      signal.throwIfAborted();
+      if(loaded.error)throw loaded.error;
+      const {bands}=loaded;
+      pending=ahead&&sy+384<h?read(sy+384):null;
       if(detail){
         // Apply the same gain to overlapping context rows to prevent stripe seams.
         for(let j=0;j<rows+pad;j++){
@@ -203,6 +222,8 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
     }
     return {blob,previews};
   }finally{
+    signal.removeEventListener('abort',cancel);
+    controller.abort();
     for(const {ctx} of levels) ctx.canvas.width=0;
   }
 }

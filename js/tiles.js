@@ -264,7 +264,32 @@ function rasterReader({x0,y0,dx,dy,l,r,t,b,samples,data}){
 }
 
 // Limit Range concurrency per COG, synthesize only the hidden range metadata from STAC file:size.
-async function windowData(asset, bounds, spacing, signal, cacheKey=null) {
+// A frame owns its cache. GeoTIFF callers may transfer their buffers.
+function hdRangeReader(limit){
+  const entries=new Map();
+  let bytes=0;
+  return async (url,range,signal)=>{
+    const key=url.href+' '+range;
+    let pending=entries.get(key);
+    if(!pending){
+      pending=fetchBlock(url,range,signal).then(block=>{
+        bytes+=block.buf.byteLength;
+        const entry=entries.get(key);
+        if(entry)entry.size=block.buf.byteLength;
+        for(const [k,v] of entries){
+          if(bytes<=limit)break;
+          if(v.size){bytes-=v.size;entries.delete(k);}
+        }
+        return block;
+      },error=>{entries.delete(key);throw error;});
+      entries.set(key,pending);
+    }
+    const block=await pending;
+    signal.throwIfAborted();
+    return {...block,buf:block.buf.slice(0)};
+  };
+}
+async function windowData(asset, bounds, spacing, signal, cacheKey=null,readRange=fetchBlock) {
   const url = new URL(asset.href);
   if (url.protocol !== "https:" || (!url.hostname.endsWith(".amazonaws.com") && url.hostname!==landHost))
     throw Error("不支持的影像地址");
@@ -277,7 +302,7 @@ async function windowData(asset, bounds, spacing, signal, cacheKey=null) {
   async function request({ headers }) {
     const range = headers.Range;
     try {
-      const { buf, contentRange, contentType } = await fetchBlock(url, range, signal);
+      const { buf, contentRange, contentType } = await readRange(url, range, signal);
       const start = Number(range.match(/\d+/)[0]);
       const end = start + buf.byteLength - 1;
       const total = Number(asset["file:size"]);
