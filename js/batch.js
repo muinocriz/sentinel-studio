@@ -53,7 +53,7 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button><button hidden id="finish">打开成功帧</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>最低有效覆盖率（%）<input id="minCoverage" type="number" min="1" max="100" step="1" value="98" required></label><div class="note">按取图区域拼接后计算。历史影像可调至 80%，缺失区域不会自动填补。PNG 保留透明缺口，JPEG 缺口呈黑色。</div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button><button hidden id="finish">打开成功帧</button>';
   if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
     $("cloudMode").value = current.cloudMode || "full";
   if (current?.frameFormat === "png") $("frameFormat").value = "png";
@@ -63,7 +63,7 @@ function batchUI() {
     a.forEach((e) => (e.checked = on));
   };
   $("load").onclick = ()=>downloadRows();
-  for(const id of ["width","cloudMode","frameFormat"]) $(id).addEventListener("change",()=>{
+  for(const id of ["width","cloudMode","frameFormat","minCoverage"]) $(id).addEventListener("change",()=>{
     $("retryRows").hidden=$("finish").hidden=true;
     $("progress").textContent="配置已变更，请重新取图";
   });
@@ -113,6 +113,8 @@ async function downloadRows(retry=null) {
     queue.abort();
     return;
   }
+  if (!$("minCoverage").reportValidity()) return;
+  const minCoverage=$("minCoverage").valueAsNumber;
   const rows = retry?.failed || [...document.querySelectorAll("#hits input:checked")].map(
     (e) => results[e.value],
   );
@@ -121,9 +123,9 @@ async function downloadRows(retry=null) {
     return;
   }
   const ctrl = (queue = new AbortController()),
-    config = { ...draft, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
+    config = { ...draft, minCoverage, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
     list = [], failed=[],
-    errors = [],
+    skipped = retry?.skipped || [], errors = [],
     progress = $("progress");
   const fields = [
     ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea"),
@@ -146,6 +148,7 @@ async function downloadRows(retry=null) {
   const initial = Math.min(budget.requests, budget.requests <= 8 ? budget.requests : 12);
   if (rangeControl.cooldown <= Date.now()) rangeControl.setLimit(initial);
   else rangeControl.setLimit(Math.min(initial, rangeControl.limit));
+  const priorSkipped=skipped.length;
   let cursor = 0, active = 0, cached = 0, networkDone = 0, frameLimit = Math.min(budget.frames, 4);
   let baseBytes = rangeControl.bytes, baseRetries = rangeControl.retries;
   let seenPressure = rangeControl.pressure, lastBytes = baseBytes, lastTime = performance.now();
@@ -154,15 +157,15 @@ async function downloadRows(retry=null) {
   function report() {
     if (!progress.isConnected) return;
     const seconds = (performance.now() - started) / 1000;
-    const remaining = rows.length - list.length - errors.length;
+    const remaining = rows.length - list.length - errors.length - (skipped.length-priorSkipped);
     const eta = networkDone && seconds >= 3 ? downloadETA(seconds * remaining / networkDone) : "估算中";
     const wait = Math.max(0, Math.ceil((rangeControl.cooldown - Date.now()) / 1000));
     if(ctrl.signal.aborted){
       progress.textContent="正在停止 · 等待 "+active+" 个任务结束 · 已获取 "+list.length+" 张";
       return;
     }
-    progress.textContent = "已处理 " + (list.length + errors.length) + "/" + rows.length +
-      " · 成功 " + list.length + " · 失败 " + errors.length + " · 缓存 " + cached +
+    progress.textContent = "已处理 " + (list.length + errors.length + skipped.length-priorSkipped) + "/" + rows.length +
+      " · 成功 " + list.length + " · 覆盖不足 " + skipped.length + " · 下载或处理失败 " + errors.length + " · 缓存 " + cached +
       " · 过境 " + active + "/" + frameLimit + " · Range " + rangeControl.busy + "/" + rangeControl.limit +
       " · " + (speed / 1048576).toFixed(2) + " MiB/s · 已接收 " +
       ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) + " MiB · 重试 " +
@@ -188,11 +191,13 @@ async function downloadRows(retry=null) {
         (await window.restoreFrame?.(key));
       ctrl.signal.throwIfAborted();
       if (!frame) {
-        frame = await mosaic(row, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
+        frame = await mosaic({...row,minCoverage}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
         frame.key = key;
         await window.cacheFrame?.(frame);
         networkDone++;
       } else {
+        if(Number.isFinite(frame.coverage) && frame.coverage<minCoverage)
+          throw Error("有效覆盖 "+(Math.floor(frame.coverage*10)/10).toFixed(1)+"% 低于 "+minCoverage+"%");
         if(frame.temporary) await cacheFrame(frame);
         cached++;
       }
@@ -200,8 +205,9 @@ async function downloadRows(retry=null) {
       list.push(frame);
     } catch (e) {
       if (ctrl.signal.aborted) return;
-      failed.push(row);
-      errors.push(row.date + " " + e.message);
+      const detail=row.date+" "+satelliteLabel(row)+" · "+e.message;
+      if(e.message?.startsWith("有效覆盖 ")) skipped.push({row,detail});
+      else { failed.push(row); errors.push(detail); }
     }
   }
   // A frame includes decoding and encoding; network slots are independent.
@@ -253,7 +259,7 @@ async function downloadRows(retry=null) {
   });
   rangeControl.setLimit(Math.min(8, rangeControl.limit));
   const original=retry?.original||rows;
-  const unfinished=rows.filter(row=>!list.some(f=>f.id===row.id)&&!failed.includes(row));
+  const unfinished=rows.filter(row=>!list.some(f=>f.id===row.id)&&!failed.includes(row)&&!skipped.some(s=>s.row===row));
   if(retry) list.push(...retry.previous);
   const order = new Map(original.map((row, i) => [row.id, i]));
   list.sort((a, b) => order.get(a.id) - order.get(b.id));
@@ -269,17 +275,18 @@ async function downloadRows(retry=null) {
   progress.textContent =
     "已获取（含缓存）" +
     list.length +
-    " 张，失败 " +
+    " 张 · 覆盖不足跳过 "+skipped.length+" 张 · 下载或处理失败 " +
     errors.length +
     " 张" + (ctrl.signal.aborted ? "（已停止 · 未处理 "+unfinished.length+" 张）" : "") +
     " · 已持久化 "+list.filter(f=>!f.temporary).length+" · 仅本次会话 "+list.filter(f=>f.temporary).length+" · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
     " MiB · 重试 " + (rangeControl.retries - baseRetries) + " 次。" +
-    (lastWarning ? lastWarning + "。" : "") + errors.join("；");
+    (lastWarning ? lastWarning + "。" : "") + errors.join("；") +
+    (skipped.length ? " 覆盖不足可调低门槛后重新取图。"+skipped.map(s=>s.detail).join("；") : "");
   failed.push(...unfinished);
   if(failed.length){
     $("retryRows").hidden=false;
     $("retryRows").textContent=(unfinished.length?"继续未完成及失败 ":"仅重试失败 ")+failed.length+" 张";
-    $("retryRows").onclick=()=>downloadRows({failed,previous:list,original});
+    $("retryRows").onclick=()=>downloadRows({failed,previous:list,original,skipped});
   }
   if (list.length) {
     $("finish").hidden = false;

@@ -469,8 +469,9 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
     }
   }
   const coverage = (100 * valid) / (w * h);
-  if (coverage < 98)
-    throw Error("有效覆盖 " + coverage.toFixed(1) + "% 低于 98%");
+  const minimum = row.minCoverage ?? 98;
+  if (!valid || coverage < minimum)
+    throw Error("有效覆盖 " + (Math.floor(coverage*10)/10).toFixed(1) + "% 低于 "+minimum+"%");
   ctx.putImageData(img, 0, 0);
   const type = format === 'png' ? 'image/png' : 'image/jpeg';
   const blob = tileThread

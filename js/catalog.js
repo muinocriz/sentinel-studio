@@ -99,7 +99,7 @@ function area() {
     .toISOString().slice(0, 10);
   modal(
     "查询历史影像",
-    `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月优选（云量相近时优先 Sentinel-2）</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载（仅 Sentinel-2）</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">自动联合检索 Sentinel-2 与 Landsat。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
+    `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月优选（避开条带风险，云量相近优先 Sentinel-2）</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载（仅 Sentinel-2）</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">自动联合检索 Sentinel-2 与 Landsat。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
     "查询目录",
     search,
   );
@@ -408,8 +408,10 @@ async function search() {
       }catch(error){warnings.push(s.name+" 分组失败（"+error.message+"）");}
     }
     // A small cloud-cover penalty breaks near ties without relaxing the cloud limit.
+    const gapRisk=r=>r.id.startsWith("L7_C2_") && r.date>="2003-05-31";
     const score=r=>r.cloud+(isLand(r)?3:0);
-    const rank=(a,b)=>score(a)-score(b)||Number(isLand(a))-Number(isLand(b))||a.date.localeCompare(b.date);
+    const overCloud=grouped.filter(r=>r.cloud>cloud).length;
+    const rank=(a,b)=>Number(gapRisk(a))-Number(gapRisk(b))||score(a)-score(b)||Number(isLand(a))-Number(isLand(b))||a.date.localeCompare(b.date);
     results = grouped.filter(
       (r) =>
         r.cloud <= cloud &&
@@ -440,6 +442,7 @@ async function search() {
     $("note").textContent =
       (pages.signal.aborted?"已在 "+currentMonth+" 提前结束，当月可能不完整 · ":"")+
       "已完整查完 "+completed+"/"+windows.length+" 个月 · "+count+" 个图幅 · "+
+      "图幅云量超限已排除 "+overCloud+" 组 · "+
       (warnings.length?"结果不完整："+warnings.join("，")+"，可重新查询 · ":"")+
       (results.length ? "勾选后取图 · " : "无匹配结果，请调整条件重新查询 · ") +
       results.length + " 组过境 · 图幅最大云量，区域覆盖待取图确认";
@@ -449,7 +452,7 @@ async function search() {
       label.append(
         r.date +
           " · " +
-          satelliteLabel(r) + (isLand(r)?" · 30 m":" · 10 m") +
+          satelliteLabel(r) + (gapRisk(r)?" · 条带缺失风险":"") + (isLand(r)?" · 30 m":" · 10 m") +
           " · " +
           r.tiles.length +
           " 幅 · " +
