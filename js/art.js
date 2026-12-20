@@ -217,8 +217,9 @@ function selectionPanel() {
 }
 function imageAt(i) {
   const img = new Image();
-  img.src = displaySource(i);
-  return img.decode().then(() => img);
+  const lut=balanceLut(i);
+  img.src = photos[i];
+  return img.decode().then(() => lut ? balancedCanvas(img,lut) : img);
 }
 function canvasBlob(c, type = "image/png") {
   return new Promise((ok, no) =>

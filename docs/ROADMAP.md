@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.92.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.93.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.93.0 · 本地优先的并行匀色与延迟渲染
+
+原流程逐帧读掩膜并编码整图。新增智能、精准、快速和 RGB，按设备与帧尺寸使用 1–6 路采样匹配，复用参数，显示及导出时应用。RGB 可能误判云雪，AI 图层仍独立覆盖。
 
 ## 0.92.0 · 复用逐帧分类掩膜
 

@@ -280,7 +280,7 @@
       max-width: 100%;
       aspect-ratio: 3/4;
     }
-    .map img {
+    .map img,.aiLayer canvas {
       width: 100%;
       height: 100%;
       display: block;
@@ -729,7 +729,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     [data-theme=dark] .logo rect{fill:#303134}
     [data-theme=dark] .logo path:first-of-type{fill:var(--g)}
     .aiLayer{position:absolute;inset:0;pointer-events:none}
-    .aiLayer img{left:0;top:0}
+    .aiLayer img,.aiLayer canvas{left:0;top:0}
     .aiThumb{width:56px;height:65px;flex:none;border-radius:5px;background:#12211e}
     .grid .aiThumb{width:100%;height:86px}
     .tile.dim .aiThumb{opacity:.32}
@@ -807,7 +807,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     .quarters .season{border:0;border-radius:0;min-width:0;min-height:0;padding:0;overflow:hidden;container-type:inline-size;cursor:grab}
     .quarters .season[aria-pressed=true]::after{content:"";position:absolute;inset:0;border:2px solid #89c2ff;pointer-events:none}
     .quarters .season b{font-size:min(12px,11cqw);top:4%;left:3%;padding:1% 2%;pointer-events:none}
-    .quarters .aiLayer img{object-fit:fill}
+    .quarters .aiLayer img,.quarters .aiLayer canvas{object-fit:fill}
     .seasonRow {flex-wrap:wrap;gap:6px}
     .seasonRow select {width:auto;max-width:100%;min-width:0}
     .seasonRow select:last-child {flex:1 0 112px}
@@ -829,7 +829,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
     <div class="headerTools">
-      <button type="button" class="version" title="检查更新" aria-controls="appUpdate">v0.92.0</button>
+      <button type="button" class="version" title="检查更新" aria-controls="appUpdate">v0.93.0</button>
       <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
       <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
     </div>
@@ -969,6 +969,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
   <script src="./js/map.js"></script>
   <script src="./vendor/geotiff.js"></script>
   <script src="./js/tiles.js"></script>
+  <script src="./js/balance-worker.js"></script>
   <script src="./js/balance.js"></script>
   <script src="./js/batch.js"></script>
   <script src="./vendor/fflate.js"></script>

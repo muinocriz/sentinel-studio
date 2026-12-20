@@ -1,16 +1,39 @@
-// Session-only bitmaps keep archive and review data independent of display edits.
-const balanceResults = new Map();
-function displaySource(i){
-  const result = balanceResults.get(mode);
-  return (result?.enabled && result.images.get(frames[i])) || photos[i];
+// Keep display edits independent of the original project frames.
+const balanceResults=new Map();
+function balanceLut(i){
+  const result=balanceResults.get(mode);
+  return result?.enabled && result.images.get(frames[i]);
+}
+async function balancedCanvas(img,lut){
+  const canvas=document.createElement('canvas');
+  canvas.width=img.naturalWidth||img.width;
+  canvas.height=img.naturalHeight||img.height;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(img,0,0);
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),b=pixels.data;
+  for(let j=0;j<b.length;j+=4){
+    const delta=lut[balanceLight(b,j)];
+    for(let k=0;k<3;k++)b[j+k]+=delta;
+  }
+  ctx.putImageData(pixels,0,0);
+  return canvas;
+}
+async function balancePreview(img,i){
+  const lut=balanceLut(i);
+  if(!lut||!img.isConnected)return;
+  try{
+    const canvas=await balancedCanvas(img,lut);
+    if(img.isConnected&&balanceLut(i)===lut){
+      canvas.setAttribute('aria-label',img.alt);
+      img.replaceWith(canvas);
+    }
+  }catch(e){if(img.isConnected)say('匀色预览失败，显示原片 · '+e.message);}
 }
 function updateBalanceButton(){
   const result = balanceResults.get(mode);
   $('balanceButton').textContent = '自动匀色 · ' + (!result ? '关闭' : result.enabled ? '已开启' : '原片');
 }
 function clearModeBalance(key){
-  const result = balanceResults.get(key);
-  result?.images.forEach(url=>URL.revokeObjectURL(url));
   balanceResults.delete(key);
 }
 function resetBalance(){
@@ -24,60 +47,83 @@ function toggleBalance(){
   draw();
   say(result?.enabled?"已恢复匀色":"已切换至原片");
 }
-async function balanceInput(i, signal){
-  const f=frames[i], {w,h}=f;
-  const mask=await preciseMask(f,current.grid,signal);
+async function balanceSample(i,policy,signal,stats){
+  const f=frames[i],g=current.grid;
+  let kind='rgb',mask=null;
+  const start=performance.now();
+  if(policy!=='rgb'){
+    mask=await localFrameMask(f,g,true);
+    if(mask)kind='precise';
+    else if(policy==='precise'){
+      stats.fetch++;
+      mask=await preciseMask(f,g,signal);
+      kind='precise';
+    }else{
+      mask=await localFrameMask(f,g,false);
+      if(mask)kind='quick';
+      else if(policy==='quick')throw Error('没有本地掩膜，可改用智能模式');
+    }
+  }
+  stats.mask+=performance.now()-start;
   signal.throwIfAborted();
+  const t=performance.now();
+  const scale=Math.min(1,Math.sqrt(78000/(f.w*f.h)));
+  const w=Math.max(1,Math.floor(f.w*scale)),h=Math.max(1,Math.floor(f.h*scale));
   const img=new Image();
   img.src=photos[i];
   await img.decode();
   signal.throwIfAborted();
   const canvas=document.createElement('canvas');
-  canvas.width=w; canvas.height=h;
+  canvas.width=w;canvas.height=h;
   const ctx=canvas.getContext('2d');
-  ctx.drawImage(img,0,0);
-  return {mask,ctx,land:isLand(f),pixels:ctx.getImageData(0,0,w,h)};
+  ctx.drawImage(img,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h);
+  canvas.width=0;
+  const small=new Uint8Array(w*h),p=pixels.data;
+  for(let j=0;j<small.length;j++){
+    const k=j*4;
+    if(p[k+3]<240)continue;
+    if(mask){
+      const y=Math.floor((Math.floor(j/w)+.5)*f.h/h);
+      small[j]=mask[y*f.w+Math.floor((j%w+.5)*f.w/w)];
+    }else{
+      const l=balanceLight(p,k);
+      if(l>28&&l<215&&(l<145||Math.max(p[k],p[k+1],p[k+2])-Math.min(p[k],p[k+1],p[k+2])>18))small[j]=5;
+    }
+  }
+  stats.decode+=performance.now()-t;
+  stats[kind]++;
+  return {pixels,mask:small,land:isLand(f),kind};
 }
-function light(p,j){
-  return Math.round(.2126*p[j]+.7152*p[j+1]+.0722*p[j+2]);
+
+function balanceLane(signal){
+  let worker;
+  const stop=()=>{worker?.terminate();worker=null;};
+  async function match(base,target,histogram){
+    signal.throwIfAborted();
+    if(typeof Worker!=='undefined'){
+      try{
+        worker??=new Worker('./js/balance-worker.js');
+        const data=await new Promise((resolve,reject)=>{
+          const abort=()=>reject(signal.reason);
+          signal.addEventListener('abort',abort,{once:true});
+          const finish=fn=>value=>{signal.removeEventListener('abort',abort);fn(value);};
+          worker.onmessage=finish(e=>resolve(e.data));
+          worker.onerror=finish(reject);
+          worker.postMessage({base,target,histogram});
+        });
+        if(data.lut)return data.lut;
+        return Promise.reject(Error(data.error));
+      }catch(e){stop();signal.throwIfAborted();}
+    }
+    return matchLight(base,target,histogram,1);
+  }
+  return {match,stop};
 }
-function matchLight(base,target,histogram,strength){
-  const a=base.pixels.data,b=target.pixels.data;
-  const ref=[],src=[];
-  for(let i=0;i<base.mask.length;i+=Math.max(1,Math.floor(base.mask.length/80000))){
-    // Same clear ground class, close chromaticity and modest brightness change.
-    const x0=i%base.pixels.width,y0=Math.floor(i/base.pixels.width);
-    const k=Math.floor((y0+.5)*target.pixels.height/base.pixels.height)*target.pixels.width+
-      Math.floor((x0+.5)*target.pixels.width/base.pixels.width);
-    if(![4,5].includes(base.mask[i])||![4,5].includes(target.mask[k]))continue;
-    if(base.land===target.land&&base.mask[i]!==target.mask[k])continue;
-    const j=i*4,x=light(a,j),y=light(b,k*4);
-    if(Math.min(x,y)<18 || Math.max(x,y)>238 || Math.abs(x-y)>40) continue;
-    if(Math.abs(a[j]/x-b[k*4]/y)+Math.abs(a[j+2]/x-b[k*4+2]/y)>.22) continue;
-    ref.push(x); src.push(y);
-  }
-  if(src.length<100) throw Error('稳定晴空样本不足');
-  function stats(values){
-    const mean=values.reduce((s,v)=>s+v,0)/values.length;
-    const sd=Math.sqrt(values.reduce((s,v)=>s+(v-mean)**2,0)/values.length);
-    return {mean,sd};
-  }
-  const r=stats(ref),s=stats(src);
-  if(Math.min(s.sd,r.sd)<2) throw Error('样本亮度变化不足');
-  const lut=new Float32Array(256);
-  if(histogram){ref.sort((x,y)=>x-y);src.sort((x,y)=>x-y);}
-  let end=0;
-  for(let v=0;v<256;v++){
-    const start=end;
-    if(histogram) while(end<src.length && src[end]<=v) end++;
-    const mapped=histogram?ref[Math.min(src.length-1,Math.floor((start+end)/2))]:r.mean+(v-s.mean)*r.sd/s.sd;
-    lut[v]=strength*Math.max(-18,Math.min(18,mapped-v));
-  }
-  for(let j=0;j<b.length;j+=4){
-    const delta=lut[light(b,j)];
-    for(let k=0;k<3;k++) b[j+k]+=delta;
-  }
-  target.ctx.putImageData(target.pixels,0,0);
+
+function balancePairKey(a,b,histogram,policy){
+  if(!a.itemIds?.length||!b.itemIds?.length)return null;
+  return JSON.stringify(['lut-v1',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
 }
 function openBalance(){
   if(mode===0) return say('请在双图对比、拼图模式或延时视频中使用自动匀色');
@@ -88,68 +134,95 @@ function openBalance(){
   const options=selected.map(i=>'<option value="'+i+'" '+(i===now?'selected':'')+'>'+date(i)+' · #'+(i+1)+'</option>').join('');
   processingDialog('自动匀色',
     '<label>基准帧<select id="balanceRef">'+options+'</select></label>'+
+    '<label>掩膜策略<select id="maskPolicy"><option value="auto">智能 · 本地优先，样本不足时补取</option><option value="precise">精准 · 缺失时联网</option><option value="quick">快速 · 仅本地掩膜</option><option value="rgb">本地 RGB · 不读取掩膜</option></select></label>'+
+    '<small>智能依次尝试精准缓存、下载掩膜、RGB。云雪较多建议精准。快速与 RGB 不联网。</small>'+
+    (previous?'<p>'+previous.summary+'</p>':'')+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
-    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。按需补取云影掩膜，单通道最多修正 18 级。仅本次会话的当前模式生效。</p>'+
+    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。单通道最多修正 18 级。当前模式仅本次生效，分析参数可在本机复用。</p>'+
     (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw();say(\'已重置当前模式匀色\')">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;
       const histogram=$('balanceMethod').selectedIndex===1;
       const next=new Map(), skipped=[];
-      try{
+        const policy=$('maskPolicy').value;
+        const started=performance.now();
+        const stats={mask:0,decode:0,compute:0,fetch:0,reused:0,rgb:0,quick:0,precise:0};
         const reference=frames[ref];
         const targets=selected.filter(i=>i!==ref);
-        const serial=reference.w*reference.h>2400000 || navigator.deviceMemory<=4;
-        const limit=Math.min(targets.length,serial?1:2);
-        status.textContent='读取基准帧 '+reference.date;
-        const base=await balanceInput(ref,signal);
-        // Matching only needs the reference mask and pixel buffer.
-        base.ctx.canvas.width=0;
+        const maxPixels=Math.max(...selected.map(i=>frames[i].w*frames[i].h));
+        const low=navigator.deviceMemory<=4;
+        const limit=Math.max(1,Math.min(targets.length,low?2:6,
+          Math.floor((navigator.hardwareConcurrency||4)/2),
+          Math.floor((low?8e6:32e6)/maxPixels)));
         let cursor=0,finished=0;
+        const bases=new Map();
+        function getBase(p){
+          if(!bases.has(p))bases.set(p,balanceSample(ref,p,signal,stats));
+          return bases.get(p);
+        }
         const progress=()=>{
-          status.textContent='匀色 '+finished+' / '+targets.length+' · 最多同时处理 '+limit+' 帧';
+          status.textContent='匀色 '+finished+' / '+targets.length+' · 并发上限 '+limit+' · 参数命中 '+stats.reused+' · 补取 '+stats.fetch;
         };
         async function consume(){
-          while(cursor<targets.length && !signal.aborted){
-            const n=cursor++, i=targets[n], frame=frames[i];
-            let target;
-            try{
-              
-              target=await balanceInput(i,signal);
-              signal.throwIfAborted();
-              matchLight(base,target,histogram,strength);
-              const blob=await canvasBlob(target.ctx.canvas);
-              signal.throwIfAborted();
-              next.set(frame,URL.createObjectURL(blob));
-            }catch(e){
-              if(signal.aborted) return;
-              skipped[n]=frame.date+' '+e.message;
-            }finally{
-              if(target) target.ctx.canvas.width=0;
-              finished++;
-              if(!signal.aborted) progress();
+          const lane=balanceLane(signal);
+          try{
+            while(cursor<targets.length && !signal.aborted){
+              const n=cursor++,i=targets[n],frame=frames[i];
+              try{
+                const key=balancePairKey(reference,frame,histogram,policy);
+                const hit=key&&await cachedScl(key,[0,0,1,1],1).catch(()=>null);
+                signal.throwIfAborted();
+                let lut=hit?.data;
+                if(lut instanceof Float32Array&&lut.length===256)stats.reused++;
+                else{
+                  const calculate=async p=>{
+                    const base=await getBase(p);
+                    const target=await balanceSample(i,p,signal,stats);
+                    const start=performance.now();
+                    try{return await lane.match(base,target,histogram);}
+                    finally{stats.compute+=performance.now()-start;}
+                  };
+                  try{lut=await calculate(policy);}
+                  catch(e){
+                    if(signal.aborted||policy!=='auto'||!e.message.includes('不足'))throw e;
+                    lut=await calculate('precise');
+                  }
+                  if(key)await storeScl(key,[0,0,1,1],0,2,{data:lut},signal).catch(()=>{});
+                }
+                signal.throwIfAborted();
+                next.set(frame,lut.map(x=>x*strength));
+              }catch(e){
+                if(signal.aborted)return;
+                skipped[n]=frame.date+' '+e.message;
+              }finally{
+                finished++;
+                if(!signal.aborted)progress();
+              }
             }
-          }
+          }finally{lane.stop();}
         }
         progress();
         await Promise.all(Array.from({length:limit},consume));
         signal.throwIfAborted();
         const failures=skipped.filter(Boolean);
         if(!next.size) throw Error(failures.join('，')||'无可用目标帧');
-        clearModeBalance(scope);
-        balanceResults.set(scope,{images:next,enabled:true});
+        const summary='已匹配 '+next.size+' 帧 · 用时 '+((performance.now()-started)/1000).toFixed(1)+' 秒 · 复用 '+stats.reused+' · 补取 '+stats.fetch+
+          ' · 分析次数（含基准与重试）精准 '+stats.precise+' / 快速 '+stats.quick+' / RGB '+stats.rgb+
+          ' · 各任务累计耗时（可重叠）掩膜 '+Math.round(stats.mask)+' ms、解码采样 '+Math.round(stats.decode)+' ms、匹配 '+Math.round(stats.compute)+' ms';
+        balanceResults.set(scope,{images:next,enabled:true,summary,policy,histogram,strength,ref:reference});
         draw();
-        const summary='已应用匀色 · 已匹配 '+next.size+' 帧';
-        if(failures.length){
-          status.textContent=summary+' · 跳过 '+failures.length+' 帧：'+failures.join('，');
-          return {summary:status.textContent,warning:true,repeat:'重新匀色'};
-        }
+        if(failures.length)return {summary:summary+' · 跳过 '+failures.length+' 帧：'+failures.join('，'),warning:true,repeat:'重新匀色'};
         $('dlg').close();
-        say(summary);
-      }finally{
-        if(next!==balanceResults.get(scope)?.images) next.forEach(url=>URL.revokeObjectURL(url));
-      }
-    },'补取并应用');
+        say('匀色完成 · '+next.size+' 帧 · '+((performance.now()-started)/1000).toFixed(1)+' 秒 · 再次打开查看耗时');
+    },'应用匀色');
+    if(previous){
+      $('maskPolicy').value=previous.policy;
+      $('balanceMethod').selectedIndex=+previous.histogram;
+      $('strength').value=Math.round(previous.strength*100);
+      $('strength').nextElementSibling.value=$('strength').value+'%';
+      if(selected.includes(frames.indexOf(previous.ref)))$('balanceRef').value=frames.indexOf(previous.ref);
+    }
   if(selected.length<2){
     $('ok').disabled=true;
     $('processingStatus').textContent='当前画面至少需要两张可用的 原始取图帧';

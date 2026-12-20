@@ -122,7 +122,7 @@ const AI = (() => {
       '<image href="'+photos[i]+'" width="100%" height="100%"/>'+pieces.join('')+'</svg>';
   }
   function source(i,side=false){
-    const original='<img alt="'+date(i)+'" src="'+displaySource(i)+'">';
+    const original='<img alt="'+date(i)+'" onload="balancePreview(this,'+i+')" src="'+photos[i]+'">';
     const patches=layers(i).map(v=>{
       const [x,y,w,h]=v.box.map(n=>n*100+'%');
       const small=display(v);
