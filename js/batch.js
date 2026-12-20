@@ -18,6 +18,7 @@ function showFrames(list, config) {
   current = config;
   $("supplement").hidden=!config.grid;
   frames = list.sort((a, b) => a.date.localeCompare(b.date));
+  clearThumbnails();
   photos
     .filter((x) => x.startsWith("blob:"))
     .forEach((x) => URL.revokeObjectURL(x));

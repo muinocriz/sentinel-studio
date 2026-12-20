@@ -78,21 +78,137 @@ function fil(n) {
   filter = n;
   draw();
 }
-function draw() {
-  window.scheduleSave?.();
+const THUMB_BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const thumbUrls = new Map();
+const thumbPending = new Map();
+const thumbQueue = [];
+let thumbSession = 0, thumbActive = 0, thumbObserver = null;
+function clearThumbnails() {
+  thumbSession++;
+  thumbQueue.length = 0;
+  thumbPending.clear();
+  if (thumbObserver) thumbObserver.disconnect();
+  for (const u of thumbUrls.values()) URL.revokeObjectURL(u);
+  thumbUrls.clear();
+}
+function thumbAttr(i) {
+  const f = frames[i];
+  if (!f?.blob || typeof IntersectionObserver === "undefined" || (f.w && f.h && Math.max(f.w, f.h) <= 240)) {
+    return 'src="' + escapeHTML(photos[i]) + '"';
+  }
+  const cached = thumbUrls.get(f.blob);
+  if (cached) return 'src="' + escapeHTML(cached) + '"';
+  return 'src="' + THUMB_BLANK + '" data-thumb="' + i + '"';
+}
+function pumpThumbQueue() {
+  while (thumbActive < 4 && thumbQueue.length) {
+    const { i, blob, session } = thumbQueue.shift();
+    if (session !== thumbSession || thumbUrls.has(blob)) {
+      thumbPending.delete(blob);
+      continue;
+    }
+    thumbActive++;
+    (async () => {
+      const f = frames[i];
+      let url = photos[i], bitmap = null, canvas = null;
+      try {
+        const maxSide = 180;
+        const k = f?.w && f?.h ? Math.min(1, maxSide / Math.max(f.w, f.h)) : 1;
+        const opts = f?.w && f?.h
+          ? { resizeWidth: Math.max(1, Math.round(f.w * k)), resizeHeight: Math.max(1, Math.round(f.h * k)), resizeQuality: "medium" }
+          : { resizeWidth: maxSide, resizeQuality: "medium" };
+        bitmap = await createImageBitmap(blob, opts);
+        if (session !== thumbSession) return;
+        const w = bitmap.width, h = bitmap.height;
+        if (typeof OffscreenCanvas !== "undefined") {
+          const oc = new OffscreenCanvas(w, h);
+          oc.getContext("2d").drawImage(bitmap, 0, 0, w, h);
+          const small = await oc.convertToBlob({ type: "image/jpeg", quality: 0.78 });
+          if (session !== thumbSession) return;
+          url = URL.createObjectURL(small);
+        } else {
+          canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
+          const small = await new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(Error()), "image/jpeg", 0.78));
+          if (session !== thumbSession) return;
+          url = URL.createObjectURL(small);
+        }
+        thumbUrls.set(blob, url);
+      } catch {
+        url = photos[i];
+      } finally {
+        bitmap?.close();
+        if (canvas) canvas.width = 0;
+        thumbPending.delete(blob);
+        thumbActive--;
+      }
+      if (session !== thumbSession) {
+        if (url && url !== photos[i] && url.startsWith("blob:")) URL.revokeObjectURL(url);
+        return;
+      }
+      for (const el of document.querySelectorAll('img[data-thumb="' + i + '"]')) {
+        el.src = url;
+        el.removeAttribute("data-thumb");
+      }
+    })().finally(pumpThumbQueue);
+  }
+}
+function observeThumbs(root) {
+  if (!root || typeof IntersectionObserver === "undefined") return;
+  if (!thumbObserver) {
+    thumbObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const img = entry.target;
+        thumbObserver.unobserve(img);
+        const i = Number(img.dataset.thumb);
+        const f = frames[i];
+        if (!f?.blob) {
+          if (photos[i]) img.src = photos[i];
+          img.removeAttribute("data-thumb");
+          continue;
+        }
+        const cached = thumbUrls.get(f.blob);
+        if (cached) {
+          img.src = cached;
+          img.removeAttribute("data-thumb");
+          continue;
+        }
+        if (!thumbPending.has(f.blob)) {
+          thumbPending.set(f.blob, true);
+          thumbQueue.push({ i, blob: f.blob, session: thumbSession });
+        }
+      }
+      pumpThumbQueue();
+    }, { rootMargin: "300px 120px" });
+  }
+  for (const img of root.querySelectorAll("img[data-thumb]")) {
+    const i = Number(img.dataset.thumb);
+    const cached = frames[i]?.blob && thumbUrls.get(frames[i].blob);
+    if (cached) {
+      img.src = cached;
+      img.removeAttribute("data-thumb");
+    } else {
+      thumbObserver.observe(img);
+    }
+  }
+}
+function renderList() {
   $("filter").innerHTML = buttons(["全部", "收藏", "已排除"], filter, "fil");
   $("modes").innerHTML = buttons(modes, mode, "change");
   $("count").textContent = active().length + "/" + ids.length;
-  $("cards").innerHTML =
+  const cards = $("cards");
+  cards.innerHTML =
     visibleFrames()
       .map(
         (i) =>
-          `<div draggable="${mode===2&&!off.has(i)}" ondragstart="if(mode===2)event.dataTransfer.setData('application/x-studio-cell','frame:${i}')" class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${escapeHTML(date(i))} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${escapeHTML(date(i))}</time><small>${escapeHTML(satelliteLabel(frames[i]))} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}${frames[i].coverage < 98 && Number.isFinite(frames[i].coverage) ? " · "+(frames[i].coverage<90?"明显缺失":"轻度缺失")+" "+Math.floor(frames[i].coverage*10)/10+"% 覆盖":""}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${escapeHTML(date(i))}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div data-frame="${i}" draggable="${mode===2&&!off.has(i)}" ondragstart="if(mode===2)event.dataTransfer.setData('application/x-studio-cell','frame:${i}')" class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${escapeHTML(date(i))} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${escapeHTML(date(i))}</time><small>${escapeHTML(satelliteLabel(frames[i]))} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}${frames[i].coverage < 98 && Number.isFinite(frames[i].coverage) ? " · "+(frames[i].coverage<90?"明显缺失":"轻度缺失")+" "+Math.floor(frames[i].coverage*10)/10+"% 覆盖":""}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${escapeHTML(date(i))}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
-  $("day").textContent = date(now);
-  $("scrub").value = now;
-  $("status").textContent = off.has(now) ? "已排除" : "已选用";
+  observeThumbs(cards);
+}
+function renderInfo() {
   $("rt").textContent = mode ? modes[mode] : "当前影像";
   $("info").innerHTML =
     '<div class="gap">' +
@@ -133,9 +249,35 @@ function draw() {
             (timer ? "暂停" : "循环预览") +
             "</button>") +
     "</div>";
+}
+function renderActions() {
   $("actions").innerHTML =
     `<div class="line"><button style="flex:1" onclick="star(now)">${fav.has(now) ? "★ 已收藏" : "☆ 收藏"}</button><button style="flex:1" onclick="exclude()">${off.has(now) ? "恢复此帧" : "排除此帧"}</button></div>`;
+}
+function syncSelection(prevNow) {
+  if (prevNow !== undefined && prevNow !== now) {
+    const oldBtn = $("pick-" + prevNow);
+    if (oldBtn) {
+      oldBtn.setAttribute("aria-pressed", "false");
+      oldBtn.parentElement?.classList.remove("sel");
+    }
+  }
+  const newBtn = $("pick-" + now);
+  if (newBtn) {
+    newBtn.setAttribute("aria-pressed", "true");
+    newBtn.parentElement?.classList.add("sel");
+  }
+  $("day").textContent = date(now);
+  $("scrub").value = now;
+  $("status").textContent = off.has(now) ? "已排除" : "已选用";
+  renderActions();
   $("play").innerText = timer ? "Ⅱ" : "▶";
+}
+function draw() {
+  window.scheduleSave?.();
+  renderList();
+  syncSelection();
+  renderInfo();
   paint();
 }
 const mainView=imageViewport($("view"),()=>$("map"),$("compass"),(percent,angle)=>{
@@ -147,8 +289,42 @@ function resetView(){
   mainView.reset();
   zoom=1;
 }
+function updateChipAI(visible) {
+  const enhanced = visible.flatMap(i => AI.layers(i));
+  const aiSuffix = enhanced.length ? ' · AI ' + (enhanced.every(v => v.full) ? '整帧' : enhanced.every(v => !v.full) ? '局部' : '混合') : '';
+  const chip = $("chip");
+  chip.dataset.ai = aiSuffix;
+  chip.textContent = (zoom === 1
+    ? ["RGB · 预览", "WIPE · 预览", "拼图 · 预览", "PLAY · 预览"][mode]
+    : Math.round(zoom * 100) + "%") + aiSuffix;
+}
+function swapStageFrame(prevNow) {
+  const m = $("map");
+  if (!m || (mode !== 0 && mode !== 3)) return false;
+  const oldLayer = m.querySelector(".aiLayer");
+  if (!oldLayer) return false;
+  const prevF = frames[prevNow], curF = frames[now];
+  if (!curF || (prevF && Math.abs(prevF.w / prevF.h - curF.w / curF.h) > 1e-4)) return false;
+  if (Boolean(m.querySelector(".safe")) !== $("guides").checked) return false;
+  if (Boolean(m.querySelector(".crop")) !== local) return false;
+  updateBalanceButton();
+  oldLayer.querySelectorAll("canvas").forEach(c => { c.width = 0; });
+  const tpl = document.createElement("template");
+  tpl.innerHTML = AI.source(now);
+  oldLayer.replaceWith(tpl.content.firstElementChild);
+  updateChipAI([now]);
+  AI.detail(m, zoom);
+  return true;
+}
+let playbackPrefetchImg = null;
+function prefetchStageFrame(i) {
+  if (i === undefined || !photos[i]) return;
+  if (!playbackPrefetchImg) playbackPrefetchImg = new Image();
+  playbackPrefetchImg.src = photos[i];
+}
 function paint() {
   updateBalanceButton();
+  $("view").querySelectorAll("canvas").forEach(c => { c.width = 0; });
   $("view").classList.toggle("interactiveView",mode===0);
   $("compass").disabled=mode!==0;
   if(mode!==0) $("compass").firstElementChild.style.transform="";
@@ -170,14 +346,8 @@ function paint() {
     ($("guides").checked ? '<div class="safe"></div>' : "") +
     (local ? '<div class="crop"><b>局部示意</b></div>' : "") +
     "</div>";
-  $("chip").textContent =
-    zoom === 1
-      ? ["RGB · 预览", "WIPE · 预览", "拼图 · 预览", "PLAY · 预览"][mode]
-      : Math.round(zoom * 100) + "%";
   const visible=mode===1?a:mode===2?collageIndices():[now];
-  const enhanced=visible.flatMap(i=>AI.layers(i));
-  $('chip').dataset.ai=enhanced.length?' · AI '+(enhanced.every(v=>v.full)?'整帧':enhanced.every(v=>!v.full)?'局部':'混合'):'';
-  $('chip').textContent+=$('chip').dataset.ai;
+  updateChipAI(visible);
   fit();
   framing.mount();
   studioOSM.mount();
@@ -206,7 +376,11 @@ function fit() {
   AI.detail(m,zoom);
   m.style.transform = "scale(" + zoom + ")";
 }
-window.onresize = fit;
+let resizeRaf = 0;
+window.addEventListener("resize", () => {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; fit(); });
+}, { passive: true });
 function slide(x) {
   window.scheduleSave?.();
   cut = x = Math.min(100, Math.max(0, Math.round(+x)));
@@ -240,16 +414,45 @@ function change(i) {
   draw();
 }
 function pick(i) {
+  const wasPlaying = !!timer;
   stop();
-
+  const prevNow = now, prevMode = mode;
   now = i;
   if (mode === 2 && !off.has(i)) editGrid("place",i,false);
   if (mode === 1 || off.has(i)) mode = 0;
+  if (prevMode === mode && !wasPlaying && mode !== 2) {
+    window.scheduleSave?.();
+    syncSelection(prevNow);
+    renderInfo();
+    if (!swapStageFrame(prevNow)) paint();
+    return;
+  }
+  if (prevMode === mode && !wasPlaying && mode === 2) {
+    window.scheduleSave?.();
+    syncSelection(prevNow);
+    renderInfo();
+    paint();
+    return;
+  }
   draw();
 }
 function star(i) {
   fav.has(i) ? fav.delete(i) : fav.add(i);
-  draw();
+  window.scheduleSave?.();
+  if (filter === 1) {
+    renderList();
+    syncSelection();
+    return;
+  }
+  const tile = $("pick-" + i)?.parentElement;
+  const btn = tile?.querySelector("button.flat");
+  if (btn) {
+    const on = fav.has(i);
+    btn.classList.toggle("gold", on);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.textContent = on ? "★" : "☆";
+  }
+  if (i === now) renderActions();
 }
 function exclude() {
   stop();
@@ -287,14 +490,26 @@ function toggle() {
   mode = 3;
   if (!a.includes(now)) now = a[0];
   timer = setInterval(() => {
-    now = a[(a.indexOf(now) + 1) % a.length];
-    draw();
+    const list = active();
+    if (list.length < 2) {
+      stop();
+      draw();
+      return;
+    }
+    const prevNow = now;
+    const nextPos = (list.indexOf(now) + 1) % list.length;
+    now = list[nextPos];
+    syncSelection(prevNow);
+    if (!swapStageFrame(prevNow)) paint();
+    prefetchStageFrame(list[(nextPos + 1) % list.length]);
   }, delay);
   draw();
+  prefetchStageFrame(a[(a.indexOf(now) + 1) % a.length]);
 }
 function modal(title, html, ok, action) {
+  const wasPlaying = !!timer;
   stop();
-  draw();
+  if (wasPlaying) draw();
   $("dlg").innerHTML =
     '<div class="line"><h2>' +
     escapeHTML(title) +

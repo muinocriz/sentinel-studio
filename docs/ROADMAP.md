@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.109.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.110.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.110.0 · 2000 帧大工作台增量渲染、低分缩略图与零重排视口
+
+工作台拆分列表与选中态增量刷新，延时播放直换影像且不写盘并预取下帧；侧边栏与批量复核按需生成 180 px 低分缩略图，AI 缩略图改 CSS 懒加载叠层并启用 `content-visibility: auto`；复核去重改 `Set` 并防抖；视口平移缩放 rAF 合并且零同步回流。待用户验收。
 
 ## 0.109.0 · 视频与静态作品导出提速
 

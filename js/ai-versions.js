@@ -121,15 +121,16 @@ const AI = (() => {
   }
   function thumbnail(i){
     const active=layers(i);
-    if(!active.length) return '<img loading="lazy" src="'+escapeHTML(photos[i])+'" alt="">';
+    if(!active.length) return '<img loading="lazy" decoding="async" '+thumbAttr(i)+' alt="">';
     const frame=frames[i];
+    const ratio=frame?.w>0&&frame?.h>0?frame.w/frame.h:1;
     const pieces=active.map(v=>{
       const [left,top,width,height]=v.box;
       const [ow,oh]=outputPixels(v.roi);
-      return '<image data-ai-id="'+token(v)+'" href="'+escapeHTML(url(v.thumb||v.preview||(Math.max(ow,oh)>2048?v.native:v.blob)))+'" x="'+left*frame.w+'" y="'+top*frame.h+'" width="'+width*frame.w+'" height="'+height*frame.h+'" preserveAspectRatio="none"/>';
+      return '<img class="aiPatch" loading="lazy" decoding="async" data-ai-id="'+token(v)+'" src="'+escapeHTML(url(v.thumb||v.preview||(Math.max(ow,oh)>2048?v.native:v.blob)))+'" alt="" style="left:'+(left*100)+'%;top:'+(top*100)+'%;width:'+(width*100)+'%;height:'+(height*100)+'%">';
     });
-    return '<svg class="aiThumb" viewBox="0 0 '+frame.w+' '+frame.h+'" preserveAspectRatio="xMidYMid meet" aria-label="增强缩略图">'+
-      '<image href="'+escapeHTML(photos[i])+'" width="100%" height="100%"/>'+pieces.join('')+'</svg>';
+    return '<span class="aiThumb" role="img" aria-label="增强缩略图"><span class="aiThumbFrame" style="width:min(100cqw,calc(100cqh * '+ratio+'));height:min(100cqh,calc(100cqw / '+ratio+'))">'+
+      '<img loading="lazy" decoding="async" '+thumbAttr(i)+' alt="">'+pieces.join('')+'</span></span>';
   }
   function source(i,side=false){
     const original='<img alt="'+escapeHTML(date(i))+'" onload="balancePreview(this,'+i+')" src="'+escapeHTML(photos[i])+'">';
