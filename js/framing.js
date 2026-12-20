@@ -12,17 +12,21 @@ const framing = (() => {
   }
   function box(){
     if(mode===2 && collage().full)return [0,0,1,1];
+    const f=frames[now];
+    if(!f||!(f.w>0&&f.h>0)) return [0,0,1,1];
     const r=read(), [a,b]=r.ratio.split(":").map(Number);
     if(!b) return [0,0,1,1];
-    const aspect=a/b*frames[now].h/frames[now].w;
+    const aspect=a/b*f.h/f.w;
+    if(!(aspect>0&&Number.isFinite(aspect))) return [0,0,1,1];
     const w=Math.min(1,aspect)*r.scale/100,h=Math.min(1,1/aspect)*r.scale/100;
     return [limit(r.x-w/2,0,1-w),limit(r.y-h/2,0,1-h),w,h];
   }
   function update(){
+    const f=frames[now];
     const [x,y,w,h]=box();
-    const on=read().ratio!==ratios[0] && !(mode===2&&collage().full);
+    const on=!!f && read().ratio!==ratios[0] && !(mode===2&&collage().full);
     $("roiScale").disabled=!on;
-    $("roiSize").textContent=on?Math.round(w*frames[now].w)+" × "+Math.round(h*frames[now].h)+" px · 单幅":"完整影像";
+    $("roiSize").textContent=on?Math.round(w*f.w)+" × "+Math.round(h*f.h)+" px · 单幅":"完整影像";
     for(const el of document.querySelectorAll("#map .roiFrame")){
       el.parentElement.hidden=!on;
       Object.assign(el.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%"});
@@ -30,7 +34,10 @@ const framing = (() => {
   }
   function save(patch){
     if(mode===2)collage().full=false;
-    design.roi={...read(),...patch};
+    const next={...read(),...patch};
+    if(!Number.isFinite(next.x)) next.x=.5;
+    if(!Number.isFinite(next.y)) next.y=.5;
+    design.roi=next;
     const [x,y,w,h]=box();
     Object.assign(design.roi,{x:x+w/2,y:y+h/2});
     if(mode===2){fit();$("info").innerHTML='<div class="gap">'+collagePanel()+"</div>"}
@@ -65,11 +72,13 @@ const framing = (() => {
       };
       el.onpointerdown=e=>{
         if(e.button!==0)return;
-        e.stopPropagation();el.focus({preventScroll:true});el.setPointerCapture(e.pointerId);
+        e.stopPropagation();el.focus({preventScroll:true});
+        try{el.setPointerCapture(e.pointerId);}catch{}
         const [x,y,w,h]=box(),inv=new DOMMatrix(getComputedStyle(map).transform).inverse();
         el.onpointermove=p=>{
-          if(p.pointerId!==e.pointerId)return;
+          if(p.pointerId!==e.pointerId||!(map.offsetWidth>0&&map.offsetHeight>0))return;
           const v=new DOMPoint(p.clientX-e.clientX,p.clientY-e.clientY,0,0).matrixTransform(inv);
+          if(!Number.isFinite(v.x)||!Number.isFinite(v.y))return;
           save({x:x+w/2+v.x/map.offsetWidth,y:y+h/2+v.y/map.offsetHeight});
         };
         el.onlostpointercapture=()=>el.onpointermove=null;

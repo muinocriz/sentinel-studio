@@ -77,7 +77,7 @@ function hdBudget(roi){
   const raw=(w+pad)*(h+pad*Math.ceil(h/384))*8;
   const bandBytes=(w+pad)*(Math.min(h,384)+pad)*16;
   const stripBytes=width*Math.min(height,384)*4;
-  const low=navigator.deviceMemory<=4;
+  const low=isLowMemoryDevice();
   const extra=scale===4?((low?8:40)*1024**2+
     (low&&bandBytes>=8*1024**2?0:bandBytes)+(low&&width>4096?0:stripBytes)):0;
   const buffers=bandBytes+w*h*4+stripBytes+extra;
@@ -147,7 +147,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   const sources=prepared?.sources||await sourceItems(f,current.grid,signal);
   run.timing.read+=performance.now()-lookup;
   signal.throwIfAborted();
-  const low=navigator.deviceMemory<=4;
+  const low=isLowMemoryDevice();
   const readRange=prepared?.readRange||(parallel?hdRangeReader((low?8:32)*1024**2):undefined);
   let writer;
   const longest=Math.max(width,height);
@@ -301,11 +301,14 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
 // One pending stripe at most. If startup fails, keep the synchronous writer.
 async function hdBackgroundPNG(width,height,signal){
   let worker,rejectTask,failed;
-  function stop(){
+  function stop(reason){
     worker?.terminate();
     signal.removeEventListener('abort',abort);
+    const pendingReject=rejectTask;
+    rejectTask=null;
+    if(pendingReject) pendingReject(reason||Error('PNG 编码已停止'));
   }
-  function abort(){rejectTask?.(signal.reason);stop();}
+  function abort(){stop(signal.reason);}
   function send(data,transfer=[]){
     return new Promise((resolve,reject)=>{
       signal.throwIfAborted();

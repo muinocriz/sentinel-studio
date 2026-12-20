@@ -29,7 +29,8 @@ async function makeBalanceGPU(){
 }
 
 async function balanceGPU(img,lut,canvas){
-  const {device,pipeline,format}=await (balanceDevice??=makeBalanceGPU());
+  if(!balanceDevice) balanceDevice=makeBalanceGPU().catch(e=>{balanceDevice=null;throw e;});
+  const {device,pipeline,format}=await balanceDevice;
   const {width,height}=canvas;
   if(Math.max(width,height)>device.limits.maxTextureDimension2D||width*height>24000000)
     throw Error('图像超过 GPU 处理预算');

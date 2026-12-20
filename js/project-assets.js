@@ -98,7 +98,8 @@ async function restorePackAssets(p,list,g,take){
       packCheck(Array.isArray(pair)&&valid(pair[0])&&!indices.has(pair[0]));
       indices.add(pair[0]);
       const bytes=await bin(pair[1],1024);
-      const lut=new Float32Array(bytes.buffer);
+      packCheck(bytes.byteLength===1024);
+      const lut=new Float32Array(bytes.buffer,bytes.byteOffset,256);
       packCheck(lut.length===256&&lut.every(v=>Number.isFinite(v)&&Math.abs(v)<=18));
       pair[1]=lut;
     }
@@ -166,7 +167,7 @@ async function readPackAI(group,f,g,take){
       packCheck(typeof file?.name==='string'&&/^data\/\d+\.png$/.test(file.name));
       const {bytes,blob}=await take(file.name,file.sha256);
       packCheck(frameExtension(bytes)==='png'&&bytes.length>=33);
-      const view=new DataView(bytes.buffer),w=view.getUint32(16),h=view.getUint32(20);
+      const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),w=view.getUint32(16),h=view.getUint32(20);
       packCheck(w&&h&&w<=16384&&h<=16384);
       if(k==='blob')packCheck(w===dims.width&&h===dims.height);
       if(k==='native')packCheck(w===dims.w&&h===dims.h);

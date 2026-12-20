@@ -3,15 +3,26 @@ const sample = frames.slice(),
 let pid = "samples",
   ready = false,
   saveTimer;
-const openDB = new Promise((ok, no) => {
-  const req = indexedDB.open(scope, 1);
-  req.onupgradeneeded = () =>
-    ["cache", "projects"].forEach((s) => req.result.createObjectStore(s));
-  req.onsuccess = () => ok(req.result);
-  req.onerror = () => no(req.error);
-});
+let dbPromise;
+function getDB() {
+  if (!dbPromise) {
+    dbPromise = new Promise((ok, no) => {
+      const req = indexedDB.open(scope, 1);
+      req.onupgradeneeded = () =>
+        ["cache", "projects"].forEach((s) => req.result.createObjectStore(s));
+      req.onsuccess = () => {
+        const d = req.result;
+        d.onversionchange = () => { d.close(); dbPromise = null; };
+        ok(d);
+      };
+      req.onblocked = () => { dbPromise = null; no(Error("项目存储被其他标签页占用")); };
+      req.onerror = () => { dbPromise = null; no(req.error); };
+    });
+  }
+  return dbPromise;
+}
 async function db(table, key, value) {
-  const d = await openDB;
+  const d = await getDB();
   return new Promise((ok, no) => {
     const tx = d.transaction(
         table,
@@ -25,7 +36,8 @@ async function db(table, key, value) {
           : s.get(key)
         : s.put(value, key);
     tx.oncomplete = () => ok(r.result);
-    tx.onabort = () => no(tx.error);
+    tx.onabort = () => no(tx.error || r.error);
+    tx.onerror = () => no(tx.error || r.error);
   });
 }
 async function cacheFrame(f) {
@@ -133,10 +145,10 @@ function activateProject(p,list){
   const order=list.slice();
   showFrames(list, p.config);
   restoreBalances(p.balance,order);
-  now = p.now || 0;
-  mode = p.mode || 0;
-  delay = p.delay || 900;
-  cut = p.cut ?? 50;
+  now = Number.isInteger(p.now) && p.now >= 0 && p.now < list.length ? p.now : 0;
+  mode = Number.isInteger(p.mode) && p.mode >= 0 && p.mode < modes.length ? p.mode : 0;
+  delay = [1500, 900, 500, 250].includes(p.delay) ? p.delay : 900;
+  cut = Number.isFinite(p.cut) ? Math.max(0, Math.min(100, p.cut)) : 50;
   $("guides").checked = !!p.safe;
   if (current.grid) draft = { ...current };
   draw();
@@ -241,7 +253,7 @@ async function exportPack(active) {
   if(!active()) return;
   return s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · "+download(
     archive,
-    (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + s.frames[0].date + ".s2proj.zip",
+    (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + (s.frames[0]?.date || "empty") + ".s2proj.zip",
   );
 }
 async function localFrame(blob, f) {
@@ -324,7 +336,7 @@ async function readPack(file,merging=false) {
 
 // Commit the new cache entries and project record together, before changing views.
 async function storeMergedProject(record,added,extras=new Map()) {
-  const database=await openDB;
+  const database=await getDB();
   await new Promise((resolve,reject)=>{
     const tx=database.transaction(["cache","projects"],"readwrite");
     tx.oncomplete=()=>resolve();
@@ -446,7 +458,7 @@ async function importFiles(input) {
   }
   await protectProject();
   const projectId=crypto.randomUUID(),order=list.slice();
-  const database=await openDB;
+  const database=await getDB();
   await new Promise((resolve,reject)=>{
     const tx=database.transaction('cache','readwrite');
     tx.oncomplete=resolve;

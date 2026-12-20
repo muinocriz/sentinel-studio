@@ -124,8 +124,11 @@ function editGrid(action,value,refresh=true){
       case "swap":
         [c.cells[p],c.cells[value]]=[c.cells[value],c.cells[p]];
         state.pos=value;break;
-      case "sort":
-        c.cells.splice(0,n,...used.sort((a,b)=>date(a).localeCompare(date(b))).map(i=>frames[i]?.id??null));break;
+      case "sort":{
+        const filled=used.filter(i=>i!==undefined).sort((a,b)=>date(a).localeCompare(date(b)));
+        c.cells.splice(0,n,...filled.map(i=>frames[i]?.id??null),...Array(n-filled.length).fill(null));
+        break;
+      }
       case "fill":{
         const pool=active().filter(i=>!used.includes(i));
         used.forEach((i,k)=>{if(i===undefined&&pool.length)c.cells[k]=frames[pool.shift()].id});
@@ -148,7 +151,7 @@ function collagePanel(){
     ${["row","column"].includes(c.template)?`<div class="line">${btn("−","editGrid('count',-1)",false,n<=2)}${n} 格${btn("＋","editGrid('count',1)",false,n>=11)}</div>`:""}
     <small>已选 ${list.filter(i=>i!==undefined).length}/${n} · 暂存 ${c.cells.slice(n).filter(Boolean).length} 格</small>
     <div class="line">${btn("补齐空格","editGrid('fill')")}${btn("日期升序","editGrid('sort')")}</div>
-    <label class="line">第 ${pos+1} 格<select style="min-width:0;flex:1" onchange="editGrid('place',this.value===''?null:+this.value)"><option value="">空格</option>${active().map(i=>`<option value="${i}" ${list[pos]===i?"selected":""}>${date(i)} · #${i+1}</option>`).join("")}</select></label>
+    <label class="line">第 ${pos+1} 格<select style="min-width:0;flex:1" onchange="editGrid('place',this.value===''?null:+this.value)"><option value="">空格</option>${active().map(i=>`<option value="${i}" ${list[pos]===i?"selected":""}>${escapeHTML(date(i))} · #${i+1}</option>`).join("")}</select></label>
     <small>点格后从影像库选图，拖动格子换位</small>
     <div class="line">${btn("前移","editGrid('swap',"+(pos-1)+")",false,!pos)}${btn("后移","editGrid('swap',"+(pos+1)+")",false,pos===n-1)}${btn("清空","editGrid('place',null)")}</div>
     <div class="line">边框<input aria-label="边框色" type="color" value="${c.color}" oninput="collage().color=this.value;fit();scheduleSave()">${btn("黑","editGrid('color','#000000')")}${btn("白","editGrid('color','#ffffff')")}</div>
@@ -171,7 +174,7 @@ function gridDrop(event,k){
 function gridPreview(src){
   const c=collage(), {pos}=collageHistory.get(c), {cols,rows}=collageGrid();
   return `<div class="quarters" style="grid-template:repeat(${rows},minmax(0,1fr))/repeat(${cols},minmax(0,1fr))">${collageIndices().map((i,k)=>
-    `<button type="button" class="season" aria-pressed="${pos===k}" aria-label="第 ${k+1} 格 ${i===undefined?'空':date(i)}" draggable="true" ondragstart="event.dataTransfer.setData('application/x-studio-cell','slot:${k}')" ondragover="event.preventDefault()" ondrop="gridDrop(event,${k})" onclick="editGrid('focus',${k});document.querySelectorAll('.quarters button')[${k}].focus({preventScroll:true})">${i===undefined?'＋ '+(k+1):src(i)+(c.dates?'<b>'+date(i)+'</b>':'')}</button>`).join("")}</div>`;
+    `<button type="button" class="season" aria-pressed="${pos===k}" aria-label="第 ${k+1} 格 ${i===undefined?'空':escapeHTML(date(i))}" draggable="true" ondragstart="event.dataTransfer.setData('application/x-studio-cell','slot:${k}')" ondragover="event.preventDefault()" ondrop="gridDrop(event,${k})" onclick="editGrid('focus',${k});document.querySelectorAll('.quarters button')[${k}].focus({preventScroll:true})">${i===undefined?'＋ '+(k+1):src(i)+(c.dates?'<b>'+escapeHTML(date(i))+'</b>':'')}</button>`).join("")}</div>`;
 }
 function selectFrame(key, label, list, value) {
   return (
@@ -188,7 +191,7 @@ function selectFrame(key, label, list, value) {
           '" ' +
           (value === i ? "selected" : "") +
           ">" +
-          date(i) +
+          escapeHTML(date(i)) +
           "</option>",
       )
       .join("") || "<option>缺帧</option>") +
@@ -282,7 +285,9 @@ function artwork(preview = false) {
       let cw=availableW/cols,ch=availableH/rows,ox=margin,oy=top,gap=0;
       if(grid){
         const edge=style.outer?2:0;
-        gap=Math.min(style.width*scale,availableW/(cols+edge-1)/2,availableH/(rows+edge-1)/2);
+        const maxGapW=cols+edge-1>0?Math.max(0,availableW/(cols+edge-1)/2):Infinity;
+        const maxGapH=rows+edge-1>0?Math.max(0,availableH/(rows+edge-1)/2):Infinity;
+        gap=Math.max(0,Math.min(style.width*scale,maxGapW,maxGapH));
         const aspect=frames[now].w*crop[2]/(frames[now].h*crop[3]);
         cw=Math.min((availableW-gap*(cols-1+edge))/cols,(availableH-gap*(rows-1+edge))/rows*aspect);
         ch=cw/aspect;
@@ -309,33 +314,38 @@ function artwork(preview = false) {
         }
         progress("渲染影像 "+(k+1)+" / "+indices.length);
         let img = await imageAt(i);
-        if(history&&current?.grid&&commonStep>0){
-          // Match the coarsest stored display frame without manufacturing detail.
-          const base=document.createElement("canvas");
-          base.width=Math.max(1,Math.round(current.grid.w/commonStep));
-          base.height=Math.max(1,Math.round(current.grid.h/commonStep));
-          const down=base.getContext("2d");
-          down.imageSmoothingQuality="high";
-          down.drawImage(img,0,0,base.width,base.height);
-          img=base;
+        const tempCanvases=[];
+        if(img instanceof HTMLCanvasElement) tempCanvases.push(img);
+        try {
+          if(history&&current?.grid&&commonStep>0){
+            // Match the coarsest stored display frame without manufacturing detail.
+            const base=document.createElement("canvas");
+            base.width=Math.max(1,Math.round(current.grid.w/commonStep));
+            base.height=Math.max(1,Math.round(current.grid.h/commonStep));
+            tempCanvases.push(base);
+            const down=base.getContext("2d");
+            down.imageSmoothingQuality="high";
+            down.drawImage(img,0,0,base.width,base.height);
+            img=base;
+          }
+          const [sx,sy,sw,sh]=crop;
+          const ratio=Math.min((cw-pad)/(img.width*sw),(ch-pad)/(img.height*sh));
+          const iw=img.width*ratio, ih=img.height*ratio;
+          const left=x+(cw-iw*sw)/2, topEdge=y+(ch-ih*sh)/2;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(left,topEdge,iw*sw,ih*sh);
+          ctx.clip();
+          ctx.drawImage(img,sx*img.width,sy*img.height,sw*img.width,sh*img.height,left,topEdge,iw*sw,ih*sh);
+          progress("合成影像与地图图层 "+(k+1)+" / "+indices.length);
+          if(!skipAI) await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih,crop);
+          await osm.draw(ctx,left,topEdge,iw*sw,ih*sh,crop);
+          ctx.restore();
+          if (wipe) wipe.bounds = [left, topEdge, iw*sw, ih*sh];
+        } finally {
+          for(const tc of tempCanvases) tc.width=0;
         }
-        const [sx,sy,sw,sh]=crop;
-        const ratio=Math.min((cw-pad)/(img.width*sw),(ch-pad)/(img.height*sh));
-        const iw=img.width*ratio, ih=img.height*ratio;
-        const left=x+(cw-iw*sw)/2, topEdge=y+(ch-ih*sh)/2;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(left,topEdge,iw*sw,ih*sh);
-        ctx.clip();
-        ctx.drawImage(img,sx*img.width,sy*img.height,sw*img.width,sh*img.height,left,topEdge,iw*sw,ih*sh);
-        progress("合成影像与地图图层 "+(k+1)+" / "+indices.length);
-        if(!skipAI) await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih,crop);
-        await osm.draw(ctx,left,topEdge,iw*sw,ih*sh,crop);
-        ctx.restore();
-        if (wipe) {
-          wipe.bounds = [left, topEdge, iw*sw, ih*sh];
-          continue;
-        }
+        if (wipe) continue;
         if(mode===2 && !collage().dates)continue;
         if(grid){
           const u=Math.min(unit,cw/220,ch/85);
@@ -385,6 +395,10 @@ function artwork(preview = false) {
         24*unit,h-17*unit,22,w-48*unit);
       return canvas;
     },
+    dispose() {
+      osm.dispose?.();
+      canvas.width = 0;
+    },
   };
 }
 async function output() {
@@ -411,14 +425,16 @@ async function output() {
       if(!outputBudget(true)) return;
       if(isMotion()) return exportMotion(indices,workExportStem(),$("format").value);
       const task=dialogTask({freeze:true});
-      let receipt;
+      let receipt, art;
       try {
         const stem = workExportStem(),
           fmt = $("format").value;
         const note=$("taskNote");
         const progress=value=>{note.hidden=false;note.textContent=value;};
-        const c = await artwork().render(indices,null,null,progress);
+        art = artwork();
+        const c = await art.render(indices,null,null,progress);
         if(!task.active()) return;
+        const outW = c.width, outH = c.height;
         progress("正在编码 "+fmt+"…");
         const png = await canvasBlob(
           c,
@@ -453,9 +469,11 @@ async function output() {
           );
         } else receipt=download(png, stem + "." + fmt.toLowerCase());
         commitOutputSettings();
-        task.finish("图片生成完成 · "+c.width+" × "+c.height+" px · "+receipt,"再次下载");
+        task.finish("图片生成完成 · "+outW+" × "+outH+" px · "+receipt,"再次下载");
       } catch (e) {
         task.fail(e);
+      } finally {
+        art?.dispose?.();
       }
     },
   );

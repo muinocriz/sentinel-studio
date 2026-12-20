@@ -27,9 +27,9 @@ function projectWriter(){
       if(blob.size>512*1024**2||offset+blob.size>packLimit||++count>60000)
         throw Error('超过归档容量，请减少附加数据或拆分项目');
       const bytes=new Uint8Array(await blob.arrayBuffer()),crc=await entryCRC(bytes);
-      const n=name.length,len=blob.size;
-      content.push(zipFields(30,{4:20,12:33,26:n},{0:0x04034b50,14:crc,18:len,22:len}),name,blob);
-      directory.push(zipFields(46,{4:20,6:20,14:33,28:n},{0:0x02014b50,16:crc,20:len,24:len,42:offset}),name);
+      const nameBytes=new TextEncoder().encode(name),n=nameBytes.byteLength,len=blob.size;
+      content.push(zipFields(30,{4:20,6:0x0800,12:33,26:n},{0:0x04034b50,14:crc,18:len,22:len}),nameBytes,blob);
+      directory.push(zipFields(46,{4:20,6:20,8:0x0800,14:33,28:n},{0:0x02014b50,16:crc,20:len,24:len,42:offset}),nameBytes);
       central+=46+n;
       offset+=30+n+len;
       return hash(bytes);

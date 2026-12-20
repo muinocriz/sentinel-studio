@@ -23,10 +23,11 @@ function videoDialog() {
       const stem = workExportStem(),
         msg = $("encoding"),
         ctl = new AbortController();
-      $("dlg").addEventListener("close", () => ctl.abort(), { once: true });
+      const onClose = () => ctl.abort();
+      $("dlg").addEventListener("close", onClose);
       const task=dialogTask({freeze:true});
       let receipt;
-      let writer;
+      let writer, art;
       try {
         const { rate, lead, tail } = $("container").selectedIndex===2 ? {rate:1,lead:0,tail:0} : opts();
         if (
@@ -36,7 +37,8 @@ function videoDialog() {
           ![lead, tail].every((v) => Number.isFinite(v) && v >= 0 && v <= 10)
         )
           throw Error("请检查速度与延长时长");
-        const { canvas, render, ink } = artwork(),
+        art = artwork();
+        const { canvas, render, ink } = art,
           format = $("container").selectedIndex,
           entries = {};
         let source,
@@ -76,6 +78,7 @@ function videoDialog() {
           }
         }
         ctl.signal.throwIfAborted();
+        const outW = canvas.width, outH = canvas.height;
         if (writer) {
           await writer.finalize();
           ctl.signal.throwIfAborted();
@@ -92,8 +95,9 @@ function videoDialog() {
             }),
             stem + "-frames.zip",
           );
+        commitOutputSettings();
         msg.textContent = "生成完成";
-        task.finish(selected.length+" 张 · "+canvas.width+" × "+canvas.height+" px · "+receipt,"再次下载");
+        task.finish(selected.length+" 张 · "+outW+" × "+outH+" px · "+receipt,"再次下载");
       } catch (e) {
         task.fail(e);
         msg.textContent = e.message;
@@ -101,7 +105,9 @@ function videoDialog() {
           try {
             await writer.cancel();
           } catch {}
-
+      } finally {
+        $("dlg").removeEventListener("close", onClose);
+        art?.dispose?.();
       }
     },
   );
@@ -116,7 +122,7 @@ function videoDialog() {
   }
   $("headline").value =
     design.title ?? document.querySelector("h1").textContent;
-  $("speed").value = Math.max(1, Math.round(1000 / delay));
+  $("speed").value = Math.max(1, Math.min(15, Math.round(1000 / delay)));
   function update() {
     updateVideoControls();
     const { rate, lead, tail } = opts();
@@ -165,56 +171,68 @@ async function videoWriter(canvas, format, {fps: frameRate, bitrate} = videoProf
 }
 
 // Keep both full compositions fixed. Only the image rectangle is wiped.
-async function prepareWipe(indices, preview) {
+async function prepareWipe(indices, cancelled, preview) {
   const direction = $("direction").selectedIndex;
   const vertical = direction >= 2;
   const layers = [artwork(preview), artwork(preview)];
   const specs = indices.map(() => ({pair: indices, vertical}));
-  for (const [k,i] of indices.entries())
-    await layers[k].render([i], specs[k]);
-  const [x,y,w,h] = specs[0].bounds;
-  if (specs[1].bounds.some((v,k) => Math.abs(v-specs[0].bounds[k]) > 1))
-    throw Error("两张影像画幅不一致，请选择相同画幅的影像");
-  const canvas = layers[0].canvas.cloneNode(false);
-  const ctx = canvas.getContext("2d");
-  const unit = Math.min(canvas.width,canvas.height)/1080;
-  function draw(frame, totalFrames = 90) {
-    const t = frame / (totalFrames - 1);
-    const length = vertical ? h : w;
-    const pos = length * (direction%2 ? 1-t : t);
-    ctx.drawImage(layers[1].canvas,0,0);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x,y,vertical ? w : pos,vertical ? pos : h);
-    ctx.clip();
-    ctx.drawImage(layers[0].canvas,0,0);
-    ctx.restore();
-    ctx.save();
-    ctx.translate(x,y);
-    if (vertical) ctx.transform(0,1,1,0,0,0);
-    const cross = vertical ? w : h;
-    const radius = Math.min(22*unit,length/2,cross/2);
-    const line = Math.min(5*unit,length);
-    ctx.fillStyle = "#fff";
-    ctx.shadowBlur = 6*unit;
-    ctx.shadowColor = "#121212";
-    ctx.fillRect(Math.max(0,Math.min(length-line,pos-line/2)),0,line,cross);
-    ctx.translate(Math.max(radius,Math.min(length-radius,pos)),cross/2);
-    ctx.beginPath();
-    ctx.arc(0,0,radius,0,2*Math.PI);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.scale(direction%2 ? -radius : radius,radius);
-    ctx.beginPath();
-    ctx.moveTo(-0.25,-0.45);
-    ctx.lineTo(0.25,0);
-    ctx.lineTo(-0.25,0.45);
-    ctx.strokeStyle = "#121212";
-    ctx.lineWidth = 0.16;
-    ctx.stroke();
-    ctx.restore();
+  let canvas;
+  const dispose = () => {
+    for (const l of layers) l.dispose?.();
+    if (canvas) canvas.width = 0;
+  };
+  try {
+    for (const [k,i] of indices.entries()) {
+      if (cancelled?.()) throw new DOMException("已取消", "AbortError");
+      await layers[k].render([i], specs[k]);
+    }
+    const [x,y,w,h] = specs[0].bounds;
+    if (specs[1].bounds.some((v,k) => Math.abs(v-specs[0].bounds[k]) > 1))
+      throw Error("两张影像画幅不一致，请选择相同画幅的影像");
+    canvas = layers[0].canvas.cloneNode(false);
+    const ctx = canvas.getContext("2d");
+    const unit = Math.min(canvas.width,canvas.height)/1080;
+    function draw(frame, totalFrames = 90) {
+      const t = frame / (totalFrames - 1);
+      const length = vertical ? h : w;
+      const pos = length * (direction%2 ? 1-t : t);
+      ctx.drawImage(layers[1].canvas,0,0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x,y,vertical ? w : pos,vertical ? pos : h);
+      ctx.clip();
+      ctx.drawImage(layers[0].canvas,0,0);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(x,y);
+      if (vertical) ctx.transform(0,1,1,0,0,0);
+      const cross = vertical ? w : h;
+      const radius = Math.min(22*unit,length/2,cross/2);
+      const line = Math.min(5*unit,length);
+      ctx.fillStyle = "#fff";
+      ctx.shadowBlur = 6*unit;
+      ctx.shadowColor = "#121212";
+      ctx.fillRect(Math.max(0,Math.min(length-line,pos-line/2)),0,line,cross);
+      ctx.translate(Math.max(radius,Math.min(length-radius,pos)),cross/2);
+      ctx.beginPath();
+      ctx.arc(0,0,radius,0,2*Math.PI);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.scale(direction%2 ? -radius : radius,radius);
+      ctx.beginPath();
+      ctx.moveTo(-0.25,-0.45);
+      ctx.lineTo(0.25,0);
+      ctx.lineTo(-0.25,0.45);
+      ctx.strokeStyle = "#121212";
+      ctx.lineWidth = 0.16;
+      ctx.stroke();
+      ctx.restore();
+    }
+    return {canvas,draw,dispose};
+  } catch (e) {
+    dispose();
+    throw e;
   }
-  return {canvas,draw};
 }
 
 async function exportMotion(indices, stem, fmt) {
@@ -223,11 +241,12 @@ async function exportMotion(indices, stem, fmt) {
   const abort = () => ctl.abort();
   dialog.addEventListener("close",abort);
   const task=dialogTask({freeze:true});
-  let writer;
+  let writer, clip;
   try {
     status.textContent = "正在合成影像…";
-    const clip = await prepareMotion(indices, () => ctl.signal.aborted);
+    clip = await prepareMotion(indices, () => ctl.signal.aborted);
     ctl.signal.throwIfAborted();
+    const outW = clip.canvas.width, outH = clip.canvas.height;
     const profile = videoProfile();
     const fps = profile.fps;
     const totalFrames = 3 * fps;
@@ -245,20 +264,20 @@ async function exportMotion(indices, stem, fmt) {
     const receipt=download(new Blob([writer.target.buffer],{type:"video/"+fmt}),stem+"."+fmt);
     commitOutputSettings();
     status.textContent = "视频生成完成";
-    task.finish("3 秒 · "+clip.canvas.width+" × "+clip.canvas.height+" px · "+receipt,"再次下载");
+    task.finish("3 秒 · "+outW+" × "+outH+" px · "+receipt,"再次下载");
   } catch (error) {
     task.fail(error);
     status.textContent = error.message;
     if (writer) try { await writer.cancel(); } catch {}
   } finally {
     dialog.removeEventListener("close",abort);
-
+    clip?.dispose?.();
   }
 }
 
 
 async function prepareMotion(indices, cancelled, preview = false) {
-  if (mode === 1) return prepareWipe(indices, preview);
+  if (mode === 1) return prepareWipe(indices, cancelled, preview);
   if (indices.length < 2 || indices.includes(undefined))
     throw Error("请补齐拼图后导出视频");
   const black = $("transition").value === "black";
@@ -267,28 +286,38 @@ async function prepareMotion(indices, cancelled, preview = false) {
   const sequence = { all: ordered };
   const scenes = [...ordered.map(i => [i]), indices];
   const layers = scenes.map(() => artwork(preview));
-  for (const [k, scene] of scenes.entries()) {
-    if (cancelled()) throw new DOMException("已取消", "AbortError");
-    await layers[k].render(scene, null, sequence);
-  }
-  const canvas = layers[0].canvas.cloneNode(false);
-  const ctx = canvas.getContext("2d");
-  function draw(frame) {
-    const count=ordered.length;
-    const scene=Math.min(count,Math.floor(frame*count/60));
-    const start=Math.ceil(scene*60/count), end=Math.ceil((scene+1)*60/count);
-    const fade=Math.min(6,Math.floor((end-start)/2));
-    const remaining=end-frame;
-    ctx.drawImage(layers[scene].canvas, 0, 0);
-    if (scene === count) return;
-    if (black && remaining <= Math.min(3,fade)) {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(...sequence.area);
-    } else if (!black && remaining <= fade) {
-      ctx.globalAlpha = (fade-remaining+1)/(fade+1);
-      ctx.drawImage(layers[scene + 1].canvas, 0, 0);
-      ctx.globalAlpha = 1;
+  let canvas;
+  const dispose = () => {
+    for (const l of layers) l.dispose?.();
+    if (canvas) canvas.width = 0;
+  };
+  try {
+    for (const [k, scene] of scenes.entries()) {
+      if (cancelled()) throw new DOMException("已取消", "AbortError");
+      await layers[k].render(scene, null, sequence);
     }
+    canvas = layers[0].canvas.cloneNode(false);
+    const ctx = canvas.getContext("2d");
+    function draw(frame) {
+      const count=ordered.length;
+      const scene=Math.min(count,Math.floor(frame*count/60));
+      const start=Math.ceil(scene*60/count), end=Math.ceil((scene+1)*60/count);
+      const fade=Math.min(6,Math.floor((end-start)/2));
+      const remaining=end-frame;
+      ctx.drawImage(layers[scene].canvas, 0, 0);
+      if (scene === count) return;
+      if (black && remaining <= Math.min(3,fade)) {
+        ctx.fillStyle = "#000";
+        ctx.fillRect(...sequence.area);
+      } else if (!black && remaining <= fade) {
+        ctx.globalAlpha = (fade-remaining+1)/(fade+1);
+        ctx.drawImage(layers[scene + 1].canvas, 0, 0);
+        ctx.globalAlpha = 1;
+      }
+    }
+    return {canvas, draw, dispose};
+  } catch (e) {
+    dispose();
+    throw e;
   }
-  return {canvas, draw};
 }

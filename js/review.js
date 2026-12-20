@@ -99,7 +99,7 @@ function review() {
             unknown = f.cloud == null,
             bad = !unknown && (f.cloud > c || f.shadow > s);
           if (![true, bad, unknown, f.trash, off.has(i)][set]) return "";
-          return `<label class="row"><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""}><img loading="lazy" width="45" height="55" style="object-fit:cover" src="${photos[i]}"><span>${date(i)} · ${f.trash ? "回收站" : off.has(i) ? "已排除" : f.locked ? "锁定" : bad ? "超标" : "入选"}<br><small>${unknown ? (f.cloudMode === "catalog" && Number.isFinite(f.catalogCloud) ? "图幅最大云量 " + f.catalogCloud.toFixed(1) + "% · 区域未知" : "质量未知") : (f.cloudMode === "fast" ? "快速估算云 " : "云 ") + f.cloud.toFixed(1) + "% · 云影 " + f.shadow.toFixed(1) + "%"}</small></span></label>`;
+          return `<label class="row"><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""}><img loading="lazy" width="45" height="55" style="object-fit:cover" src="${escapeHTML(photos[i])}"><span>${escapeHTML(date(i))} · ${f.trash ? "回收站" : off.has(i) ? "已排除" : f.locked ? "锁定" : bad ? "超标" : "入选"}<br><small>${unknown ? (f.cloudMode === "catalog" && Number.isFinite(f.catalogCloud) ? "图幅最大云量 " + f.catalogCloud.toFixed(1) + "% · 区域未知" : "质量未知") : (f.cloudMode === "fast" ? "快速估算云 " : "云 ") + f.cloud.toFixed(1) + "% · 云影 " + f.shadow.toFixed(1) + "%"}</small></span></label>`;
         })
         .join("") || "<p>此筛选无素材</p>";
     count();

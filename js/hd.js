@@ -73,6 +73,7 @@ function hd(profile){
     worker?.terminate();
     worker=null;
     hash=null;
+    loadedKey=null;
   }
   const hint=auto?'按卫星自动选择 ×3 · 单个模型约 34 KiB':scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
   function resetSession(){
@@ -166,7 +167,9 @@ function hd(profile){
         if(batch){
           let reused=0,created=0,temporary=0;
           const signature=JSON.stringify([roi,profile]);
-          const work=retry?.signature===signature ? retry.frames : targets;
+          const isRetry=retry?.signature===signature;
+          if(!isRetry) unsaved.clear();
+          const work=isRetry ? retry.frames : targets;
           const remaining=new Set(work), failures=[];
           retry=null;
           for(const [i,frame] of work.entries()){
@@ -196,6 +199,7 @@ function hd(profile){
               if(!saved) unsaved.set(frame,AI.selectedFile(frame));
               else unsaved.delete(frame);
             }catch(error){
+              run.prefetch=null;
               signal.throwIfAborted();
               failures.push(label+' '+error.message);
               if(!worker && !auto) break;

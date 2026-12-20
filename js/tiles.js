@@ -191,8 +191,13 @@ function openSclDatabase(){
         req.result.createObjectStore('windows');
         req.result.createObjectStore('meta',{keyPath:'key'}).createIndex('asset','asset');
       };
-      req.onsuccess=()=>resolve(req.result);
-      req.onerror=()=>reject(req.error);
+      req.onsuccess=()=>{
+        const d=req.result;
+        d.onversionchange=()=>{d.close();sclDatabase=null;};
+        resolve(d);
+      };
+      req.onblocked=()=>{sclDatabase=null;reject(Error('缓存库被其他页面占用'));};
+      req.onerror=()=>{sclDatabase=null;reject(req.error);};
     });
   }
   return sclDatabase;
@@ -209,6 +214,7 @@ async function cachedScl(asset,bounds,spacing){
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(['windows','meta']);
     tx.onabort=()=>reject(tx.error);
+    tx.onerror=()=>reject(tx.error);
     const q=tx.objectStore('meta').index('asset').getAll(asset);
     q.onsuccess=()=>{
       const match=q.result.find(m=>Date.now()-m.time<sclLifetime &&
@@ -237,6 +243,7 @@ async function storeScl(asset,bounds,min,max,raster,signal){
     const tx=db.transaction(['windows','meta'],'readwrite');
     tx.oncomplete=resolve;
     tx.onabort=()=>reject(tx.error);
+    tx.onerror=()=>reject(tx.error);
     const meta=tx.objectStore('meta'),windows=tx.objectStore('windows');
     const all=meta.getAll();
     all.onsuccess=()=>{
@@ -269,23 +276,44 @@ function hdRangeReader(limit){
   const entries=new Map();
   let bytes=0;
   return async (url,range,signal)=>{
+    signal?.throwIfAborted();
     const key=url.href+' '+range;
-    let pending=entries.get(key);
-    if(!pending){
-      pending=fetchBlock(url,range,signal).then(block=>{
-        bytes+=block.buf.byteLength;
-        const entry=entries.get(key);
-        if(entry)entry.size=block.buf.byteLength;
+    let rec=entries.get(key);
+    if(!rec){
+      const ctrl=new AbortController();
+      rec={ctrl,waiters:0,size:0,done:false,promise:null};
+      rec.promise=fetchBlock(url,range,ctrl.signal).then(block=>{
+        rec.done=true;
+        rec.size=block.buf.byteLength;
+        bytes+=rec.size;
         for(const [k,v] of entries){
           if(bytes<=limit)break;
-          if(v.size){bytes-=v.size;entries.delete(k);}
+          if(v.size && k!==key){bytes-=v.size;entries.delete(k);}
         }
         return block;
       },error=>{entries.delete(key);throw error;});
-      entries.set(key,pending);
+      entries.set(key,rec);
     }
-    const block=await pending;
-    signal.throwIfAborted();
+    rec.waiters++;
+    let block;
+    try{
+      block=await new Promise((resolve,reject)=>{
+        if(signal?.aborted)return reject(signal.reason);
+        const onAbort=()=>reject(signal.reason);
+        signal?.addEventListener('abort',onAbort,{once:true});
+        rec.promise.then(
+          val=>{signal?.removeEventListener('abort',onAbort);resolve(val);},
+          err=>{signal?.removeEventListener('abort',onAbort);reject(err);}
+        );
+      });
+    }finally{
+      rec.waiters--;
+      if(!rec.done && rec.waiters<=0){
+        entries.delete(key);
+        rec.ctrl.abort();
+      }
+    }
+    signal?.throwIfAborted();
     return {...block,buf:block.buf.slice(0)};
   };
 }
@@ -440,8 +468,12 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
         : proj4(zoneCRS(g.epsg), zoneCRS(code)).forward;
     const corners = [
       [g.l, g.t],
+      [g.l + g.w / 2, g.t],
       [g.l + g.w, g.t],
+      [g.l, g.t - g.h / 2],
+      [g.l + g.w, g.t - g.h / 2],
       [g.l, g.t - g.h],
+      [g.l + g.w / 2, g.t - g.h],
       [g.l + g.w, g.t - g.h],
     ].map((p) => tr(p));
     const xs = corners.map((p) => p[0]),

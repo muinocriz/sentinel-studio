@@ -88,9 +88,10 @@ const setupCDSE=(()=>{
         input:{bounds:{bbox:[g.l,g.t-g.h,g.l+g.w,g.t],properties:{crs:'http://www.opengis.net/def/crs/EPSG/0/'+g.epsg}},
           data:[{type:'landsat-ot-l1',dataFilter:{timeRange:{from:date+'T00:00:00Z',to:date+'T23:59:59.999Z'}}}]},
         output:{width,height,responses:[{identifier:'default',format:{type:'image/tiff'}}]},
-        evalscript:'//VERSION=3\\nfunction setup(){return {input:["B08","dataMask"],output:{bands:1,sampleType:"FLOAT32"}}} function evaluatePixel(p){return [p.dataMask?p.B08:0]}'
+        evalscript:'//VERSION=3\nfunction setup(){return {input:["B08","dataMask"],output:{bands:1,sampleType:"FLOAT32"}}} function evaluatePixel(p){return [p.dataMask?p.B08:0]}'
       })
     });
+    if(response.status===401) disconnect();
     if(!response.ok)throw Error('CDSE B8 HTTP '+response.status);
     return GeoTIFF.fromArrayBuffer(await response.arrayBuffer());
   };

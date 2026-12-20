@@ -118,12 +118,13 @@ function rememberFrame(key,frame){
 function downloadBudget(profile, grid, width) {
   const presets = { safe: [2, 6], auto: [6, 16], fast: [8, 24], max: [12, 32] };
   let [frames, requests] = presets[profile] || presets.auto;
-  const ram = navigator.deviceMemory;
+  const ram = Number(navigator.deviceMemory);
+  const low = isLowMemoryDevice();
   const cores = navigator.hardwareConcurrency || 4;
   const step = Math.max(10, grid.w / width, grid.h / 2160);
   const pixels = Math.round(grid.w / step) * Math.round(grid.h / step);
   const workerOK = typeof Worker === "function" && typeof OffscreenCanvas === "function";
-  if (!workerOK || ram <= 4 || cores <= 2) {
+  if (!workerOK || low || cores <= 2) {
     frames = Math.min(frames, 2);
     requests = Math.min(requests, 8);
   } else {
@@ -233,10 +234,11 @@ async function downloadRows(retry=null) {
         memory.get(key) ||
         (await window.restoreFrame?.(key));
       ctrl.signal.throwIfAborted();
-      if(panWanted&&!frame?.panPixels)frame=null;
+      if(panWanted&&!frame?.panPixels&&!frame?.panAttempted)frame=null;
       if (!frame) {
         const pan=panWanted?await panDetail(row,config.grid,ctrl.signal):null;
         frame = await mosaic({...row,minCoverage,pan}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
+        if(panWanted) frame.panAttempted=true;
         frame.key = key;
         await window.cacheFrame?.(frame);
         networkDone++;
@@ -311,10 +313,10 @@ async function downloadRows(retry=null) {
   const order = new Map(original.map((row, i) => [row.id, i]));
   list.sort((a, b) => order.get(a.id) - order.get(b.id));
   queue = null;
-  if (!progress.isConnected) return;
-  enabledFields.forEach((e) => (e.disabled = false));
   dlg.preventExit=null;
   dlg.classList.remove("foldQueue");
+  if (!progress.isConnected) return;
+  enabledFields.forEach((e) => (e.disabled = false));
   toggle.onclick=closeDlg;
   toggle.textContent="关闭";
   $("load").disabled=false;

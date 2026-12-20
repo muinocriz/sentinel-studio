@@ -4,8 +4,14 @@ const photos = [
   "assets/S2C_MSIL2A_20250429T031601_N0511_R118.jpg",
 ];
 const $ = (id) => document.getElementById(id),
+  escapeHTML = (s) =>
+    String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
+  isLowMemoryDevice = () => {
+    const m = Number(navigator.deviceMemory);
+    return Number.isFinite(m) && m > 0 ? m <= 4 : /Mobi|iPad|iPhone|Android/i.test(navigator.userAgent || "");
+  },
   days = [14, 19, 29],
-  date = (i) => frames[i].date,
+  date = (i) => frames[i]?.date ?? "",
   modes = ["影像预览", "双图对比", "拼图模式", "延时视频"],
   ids = [0, 1, 2],
   fav = new Set(),
@@ -81,7 +87,7 @@ function draw() {
     visibleFrames()
       .map(
         (i) =>
-          `<div draggable="${mode===2&&!off.has(i)}" ondragstart="if(mode===2)event.dataTransfer.setData('application/x-studio-cell','frame:${i}')" class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${date(i)} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${date(i)}</time><small>${satelliteLabel(frames[i])} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}${frames[i].coverage < 98 && Number.isFinite(frames[i].coverage) ? " · "+(frames[i].coverage<90?"明显缺失":"轻度缺失")+" "+Math.floor(frames[i].coverage*10)/10+"% 覆盖":""}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div draggable="${mode===2&&!off.has(i)}" ondragstart="if(mode===2)event.dataTransfer.setData('application/x-studio-cell','frame:${i}')" class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${escapeHTML(date(i))} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${escapeHTML(date(i))}</time><small>${escapeHTML(satelliteLabel(frames[i]))} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}${frames[i].coverage < 98 && Number.isFinite(frames[i].coverage) ? " · "+(frames[i].coverage<90?"明显缺失":"轻度缺失")+" "+Math.floor(frames[i].coverage*10)/10+"% 覆盖":""}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${escapeHTML(date(i))}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
@@ -91,9 +97,9 @@ function draw() {
   $("info").innerHTML =
     '<div class="gap">' +
     (mode === 0
-      ? stat("拍摄日期", date(now)) +
-        stat("卫星", satelliteLabel(frames[now])) +
-        stat("源图幅", isLand(frames[now])&&frames[now].itemIds ? frames[now].itemIds.map(id=>id.split("_")[2]).join(" + ") : frames[now].tiles) +
+      ? stat("拍摄日期", escapeHTML(date(now))) +
+        stat("卫星", escapeHTML(satelliteLabel(frames[now]))) +
+        stat("源图幅", escapeHTML(isLand(frames[now])&&frames[now].itemIds ? frames[now].itemIds.map(id=>id.split("_")[2]).join(" + ") : frames[now].tiles)) +
         (frames[now].cloudMode === "catalog"
           ? stat("图幅最大云量", Number.isFinite(frames[now].catalogCloud)
               ? frames[now].catalogCloud.toFixed(1) + "%" : "未知")
@@ -291,11 +297,11 @@ function modal(title, html, ok, action) {
   draw();
   $("dlg").innerHTML =
     '<div class="line"><h2>' +
-    title +
+    escapeHTML(title) +
     '</h2><button class="flat" onclick="closeDlg()">关闭 ×</button></div>' +
     html +
     '<footer><span id="taskNote" role="status" hidden></span><button id="dismiss" onclick="closeDlg()">取消</button><button class="pri" id="ok">' +
-    ok +
+    escapeHTML(ok) +
     '</button><button hidden class="pri" id="done" onclick="closeDlg()">完成</button></footer>';
   const primary=$("ok"), done=$("done"), status=$("taskNote");
   // Edited export options describe the next output, not the last download.

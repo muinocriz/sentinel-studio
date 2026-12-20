@@ -38,6 +38,9 @@ const hdRegionForm=`
 let lastHDRegion;
 function bindHDRegion(g,photo,crop=null,step=10,scale=4,inputSide=128){
   const pitch=step/scale;
+  const minIn=Math.ceil(4/scale);
+  for(const id of ['hdIW','hdIH']) $(id).min=String(minIn);
+  for(const id of ['hdOW','hdOH']) $(id).min='4';
   const W=Math.round(g.w/pitch),H=Math.round(g.h/pitch);
   const maxW=Math.min(W,HD_LIMIT),maxH=Math.min(H,HD_LIMIT);
   const map=$('hdMap'),rect=$('hdRect'),preset=$('hdPreset'),ratio=$('hdRatio');

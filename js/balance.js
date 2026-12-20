@@ -45,11 +45,13 @@ async function balancePreview(img,i){
       canvas.setAttribute('aria-label',img.alt);
       if(img.dataset.aiId!==undefined){
         canvas.style.cssText=img.style.cssText;
-        img.balanced?.remove();
+        if(img.balanced){img.balanced.width=0;img.balanced.remove();}
         img.after(canvas);
         img.balanced=canvas;
         img.style.opacity='0';
       }else img.replaceWith(canvas);
+    }else{
+      canvas.width=0;
     }
   }catch(e){if(img.isConnected)say('匀色预览失败，显示原片 · '+e.message);}
 }
@@ -176,12 +178,12 @@ function openBalance(){
   const selected=[...new Set(scope===3 ? active() : layout())]
     .filter(i=>i!==undefined && hasSource(frames[i]));
   const previous=balanceResults.get(scope);
-  const options=selected.map(i=>'<option value="'+i+'" '+(i===now?'selected':'')+'>'+date(i)+' · #'+(i+1)+'</option>').join('');
+  const options=selected.map(i=>'<option value="'+i+'" '+(i===now?'selected':'')+'>'+escapeHTML(date(i))+' · #'+(i+1)+'</option>').join('');
   processingDialog('自动匀色',
     '<label>基准帧<select id="balanceRef">'+options+'</select></label>'+
     '<label>掩膜策略<select id="maskPolicy"><option value="auto">智能 · 本地优先，样本不足时补取</option><option value="precise">精准 · 缺失时联网</option><option value="quick">快速 · 仅本地掩膜</option><option value="rgb">本地 RGB · 不读取掩膜</option></select></label>'+
     '<small>智能依次尝试精准缓存、下载掩膜、RGB。云雪较多建议精准。快速与 RGB 不联网。</small>'+
-    (previous?'<p>'+previous.summary+' · 渲染累计 '+Math.round(previous.renderMs||0)+' ms（GPU '+(previous.gpu||0)+' 次，CPU '+(previous.cpu||0)+' 次）</p>':'')+
+    (previous?'<p>'+escapeHTML(previous.summary)+' · 渲染累计 '+Math.round(previous.renderMs||0)+' ms（GPU '+(previous.gpu||0)+' 次，CPU '+(previous.cpu||0)+' 次）</p>':'')+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
     '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。单通道最多修正 18 级。当前模式随项目保存，标准包可携带已有采样。</p>'+
@@ -196,7 +198,7 @@ function openBalance(){
         const reference=frames[ref];
         const targets=selected.filter(i=>i!==ref);
         const maxPixels=Math.max(...selected.map(i=>frames[i].w*frames[i].h));
-        const low=navigator.deviceMemory<=4;
+        const low=isLowMemoryDevice();
         const limit=Math.max(1,Math.min(targets.length,low?2:6,
           Math.floor((navigator.hardwareConcurrency||4)/2),
           Math.floor((low?8e6:32e6)/maxPixels)));

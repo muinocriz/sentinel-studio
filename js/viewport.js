@@ -24,14 +24,15 @@ function imageViewport(el,layer,north,info,enabled=()=>true){
     return {x:e.clientX-b.left-b.width/2,y:e.clientY-b.top-b.height/2};
   }
   const pair=([a,b])=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,len:Math.max(4,Math.hypot(a.x-b.x,a.y-b.y)),angle:Math.atan2(b.y-a.y,b.x-a.x)});
-  el.oncontextmenu=e=>{if(enabled())e.preventDefault();};
-  el.ondragstart=e=>e.preventDefault();
-  el.onpointerdown=e=>{
+  const ctl=new AbortController(), opt={signal:ctl.signal};
+  el.addEventListener('contextmenu',e=>{if(enabled())e.preventDefault();},opt);
+  el.addEventListener('dragstart',e=>e.preventDefault(),opt);
+  el.addEventListener('pointerdown',e=>{
     if(!enabled()||![0,2].includes(e.button)||pointers.size>=2)return;
-    el.setPointerCapture(e.pointerId);
+    try{el.setPointerCapture(e.pointerId);}catch{}
     pointers.set(e.pointerId,{...point(e),right:e.button===2});
-  };
-  el.onpointermove=e=>{
+  },opt);
+  el.addEventListener('pointermove',e=>{
     const a=pointers.get(e.pointerId);if(!a)return;
     const old=[...pointers.values()],b={...point(e),right:a.right};
     pointers.set(e.pointerId,b);
@@ -40,10 +41,13 @@ function imageViewport(el,layer,north,info,enabled=()=>true){
       transform(p,q,q.len/p.len,q.angle-p.angle);
     }else if(a.right){r+=(b.x-a.x)*Math.PI/240;r=Math.atan2(Math.sin(r),Math.cos(r));render();}
     else{x+=b.x-a.x;y+=b.y-a.y;render();}
-  };
-  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>pointers.delete(e.pointerId);
-  el.onwheel=e=>{if(!enabled())return;e.preventDefault();const p=point(e);transform(p,p,Math.exp(-e.deltaY*.0015),0);};
-  north.onclick=()=>{r=0;render();};
+  },opt);
+  const drop=e=>pointers.delete(e.pointerId);
+  el.addEventListener('pointerup',drop,opt);
+  el.addEventListener('pointercancel',drop,opt);
+  el.addEventListener('lostpointercapture',drop,opt);
+  el.addEventListener('wheel',e=>{if(!enabled())return;e.preventDefault();const p=point(e);transform(p,p,Math.exp(-e.deltaY*.0015),0);},{...opt,passive:false});
+  north.addEventListener('click',()=>{r=0;render();},opt);
   const observer=new ResizeObserver(render);
   observer.observe(el);
   const center={x:0,y:0};
@@ -56,7 +60,7 @@ function imageViewport(el,layer,north,info,enabled=()=>true){
   function scale(factor,anchor=center){
     transform(anchor,anchor,factor,0);
   }
-  el.onkeydown=e=>{
+  el.addEventListener('keydown',e=>{
     if(!enabled() || e.target!==el) return;
     const arrows={ArrowLeft:[-24,0],ArrowRight:[24,0],ArrowUp:[0,-24],ArrowDown:[0,24]};
     if(e.key==='Home') reset();
@@ -66,6 +70,6 @@ function imageViewport(el,layer,north,info,enabled=()=>true){
       const [dx,dy]=arrows[e.key];x+=dx;y+=dy;render();
     }else return;
     e.stopPropagation();e.preventDefault();
-  };
-  return {render,reset,scale,destroy:()=>observer.disconnect()};
+  },opt);
+  return {render,reset,scale,destroy:()=>{ctl.abort();pointers.clear();observer.disconnect();}};
 }

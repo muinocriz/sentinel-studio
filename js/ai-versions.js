@@ -17,9 +17,14 @@ const AI = (() => {
     if(!ids.has(v)) ids.set(v,++serial);
     return ids.get(v);
   }
+  function outputPixels(r){
+    const pitch=(r.step||10)/(r.scale||4);
+    return [Math.max(1,Math.round(r.w/pitch)),Math.max(1,Math.round(r.h/pitch))];
+  }
   function display(v){
     if(fallback.has(v)) return url(v.blob);
-    if(v.preview || Math.max(v.roi.w,v.roi.h)<=5120) return url(v.preview||v.blob);
+    const [ow,oh]=outputPixels(v.roi);
+    if(v.preview || Math.max(ow,oh)<=2048) return url(v.preview||v.blob);
     // Old records: resize only when opened, one at a time. No database migration.
     if(!pending.has(v)){
       pending.add(v);
@@ -28,8 +33,8 @@ const AI = (() => {
         if(session!==state || !document.querySelector(selector)){pending.delete(v);return;}
         let bitmap,canvas;
         try{
-          const k=2048/Math.max(v.roi.w,v.roi.h);
-          const w=Math.max(1,Math.round(v.roi.w*k)),h=Math.max(1,Math.round(v.roi.h*k));
+          const k=2048/Math.max(ow,oh);
+          const w=Math.max(1,Math.round(ow*k)),h=Math.max(1,Math.round(oh*k));
           bitmap=await createImageBitmap(v.blob,{resizeWidth:w,resizeHeight:h,resizeQuality:'high'});
           canvas=document.createElement('canvas');
           canvas.width=w;canvas.height=h;
@@ -60,7 +65,7 @@ const AI = (() => {
         img.dataset.detail=high?'1':'0';
         const src=high?img.dataset.full:img.dataset.small;
         if(img.src!==src){
-          img.balanced?.remove();
+          if(img.balanced){img.balanced.width=0;img.balanced.remove();img.balanced=null;}
           img.style.opacity='';
           img.src=src;
         }
@@ -112,25 +117,26 @@ const AI = (() => {
     const list=state.get(frames[i])?.items;
     if(!list?.length) return '';
     const text=list.length>1?'AI ×'+list.length:kind(list[0]);
-    return '<button class="aiBadge" title="查看和管理增强版本" onclick="event.stopPropagation();AI.manage('+i+')">✧ '+text+'</button>';
+    return '<button class="aiBadge" title="查看和管理增强版本" onclick="event.stopPropagation();AI.manage('+i+')">✧ '+escapeHTML(text)+'</button>';
   }
   function thumbnail(i){
     const active=layers(i);
-    if(!active.length) return '<img loading="lazy" src="'+photos[i]+'" alt="">';
+    if(!active.length) return '<img loading="lazy" src="'+escapeHTML(photos[i])+'" alt="">';
     const frame=frames[i];
     const pieces=active.map(v=>{
       const [left,top,width,height]=v.box;
-      return '<image data-ai-id="'+token(v)+'" href="'+url(v.thumb||v.preview||(Math.max(v.roi.w,v.roi.h)>5120?v.native:v.blob))+'" x="'+left*frame.w+'" y="'+top*frame.h+'" width="'+width*frame.w+'" height="'+height*frame.h+'" preserveAspectRatio="none"/>';
+      const [ow,oh]=outputPixels(v.roi);
+      return '<image data-ai-id="'+token(v)+'" href="'+escapeHTML(url(v.thumb||v.preview||(Math.max(ow,oh)>2048?v.native:v.blob)))+'" x="'+left*frame.w+'" y="'+top*frame.h+'" width="'+width*frame.w+'" height="'+height*frame.h+'" preserveAspectRatio="none"/>';
     });
     return '<svg class="aiThumb" viewBox="0 0 '+frame.w+' '+frame.h+'" preserveAspectRatio="xMidYMid meet" aria-label="增强缩略图">'+
-      '<image href="'+photos[i]+'" width="100%" height="100%"/>'+pieces.join('')+'</svg>';
+      '<image href="'+escapeHTML(photos[i])+'" width="100%" height="100%"/>'+pieces.join('')+'</svg>';
   }
   function source(i,side=false){
-    const original='<img alt="'+date(i)+'" onload="balancePreview(this,'+i+')" src="'+photos[i]+'">';
+    const original='<img alt="'+escapeHTML(date(i))+'" onload="balancePreview(this,'+i+')" src="'+escapeHTML(photos[i])+'">';
     const patches=layers(i).map(v=>{
       const [x,y,w,h]=v.box.map(n=>n*100+'%');
       const small=display(v);
-      return '<img decoding="async" onload="balancePreview(this,'+i+')" data-ai-id="'+token(v)+'" data-small="'+small+'" data-full="'+url(v.blob)+'" alt="'+kind(v)+'" src="'+small+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
+      return '<img decoding="async" onload="balancePreview(this,'+i+')" data-ai-id="'+token(v)+'" data-small="'+escapeHTML(small)+'" data-full="'+escapeHTML(url(v.blob))+'" alt="'+escapeHTML(kind(v))+'" src="'+escapeHTML(small)+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
     }).join('');
     return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
   }
@@ -356,7 +362,7 @@ const AI = (() => {
     const items=state.get(f)?.items;
     const exact=items?.find(v=>v.id===key(roi,hash));
     if(exact || !allowCover) return exact;
-    return items?.find(({hash:model,roi:r})=>model===hash && (r.inputSide||128)===(roi.inputSide||128) && (r.step||10)===(roi.step||10) &&
+    return items?.find(({hash:model,roi:r})=>model===hash && (r.inputSide||128)===(roi.inputSide||128) && (r.step||10)===(roi.step||10) && (r.scale||4)===(roi.scale||4) &&
       r.l<=roi.l && r.t>=roi.t && r.l+r.w>=roi.l+roi.w && r.t-r.h<=roi.t-roi.h);
   }
   async function selectResult(f,v,out,status){

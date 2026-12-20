@@ -45,8 +45,9 @@ async function signLand(url,signal){
   const container=url.pathname.split('/')[1];
   if(url.origin!=='https://'+landHost||container!=='landsat-c2')
     throw Error('无法识别 Landsat 存储位置');
-  if(!landToken||landToken.until<Date.now()+120000){
-    if(!landToken?.pending){
+  let state=landToken;
+  if(!state||state.until<Date.now()+120000){
+    if(!state?.pending){
       const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);
       const pending=fetch(landsatAPI+'/sas/v1/token/landsateuwest/landsat-c2',{signal:ctrl.signal,cache:'no-store'})
         .then(async r=>{
@@ -54,15 +55,28 @@ async function signLand(url,signal){
           const {token,msft_expiry}=await r.json();
           const until=Date.parse(msft_expiry||new URLSearchParams(token).get('se'));
           if(!token||!(until>Date.now()))throw Error('Landsat 临时授权无效');
-          landToken={until,token};
-        }).catch(e=>{landToken=null;throw e}).finally(()=>clearTimeout(timer));
-      landToken={pending,until:0};
+          const fresh={until,token};
+          landToken=fresh;
+          return fresh;
+        }).catch(e=>{if(landToken?.pending===pending)landToken=null;throw e}).finally(()=>clearTimeout(timer));
+      state=landToken={pending,until:0};
     }
-    await landToken.pending;
+    const waiter=state.pending;
+    state=await new Promise((resolve,reject)=>{
+      if(signal?.aborted)return reject(signal.reason);
+      const onAbort=()=>reject(signal.reason);
+      signal?.addEventListener('abort',onAbort,{once:true});
+      waiter.then(
+        val=>{signal?.removeEventListener('abort',onAbort);resolve(val);},
+        err=>{signal?.removeEventListener('abort',onAbort);reject(err);}
+      );
+    });
   }
-  signal.throwIfAborted();
+  signal?.throwIfAborted();
+  const active=state?.token?state:landToken;
+  if(!active?.token)throw Error('Landsat 临时授权已失效，请重试');
   const target=new URL(url);
-  target.search=landToken.token;
+  target.search=active.token;
   return target;
 }
 async function landPixels(it,bounds,step,signal,mode){

@@ -29,7 +29,7 @@ const studioOSM = (() => {
         try{
           const tx=db.transaction("layers",record?"readwrite":"readonly");
           const store=tx.objectStore("layers");
-          tx.onabort=()=>finish();
+          tx.onabort=tx.onerror=()=>finish();
           if(record){
             store.put(record,key);
             const keys=store.index("time").getAllKeys();
@@ -40,6 +40,7 @@ const studioOSM = (() => {
           }else{
             const item=store.get(key);
             item.onsuccess=()=>finish(item.result);
+            item.onerror=()=>finish();
           }
         }catch{finish()}finally{db.close()}
       };
@@ -245,7 +246,7 @@ const studioOSM = (() => {
       frame=requestAnimationFrame(async()=>{
         const stale=()=>!status.isConnected||token!==revision;
         if(stale())return;
-        map.querySelectorAll(".osmCanvas").forEach(c=>c.remove());
+        map.querySelectorAll(".osmCanvas").forEach(c=>{c.width=0;c.remove();});
         status.textContent=g?"开启将向 Overpass 节点发送区域范围，失败自动换源":"无地理坐标，无法叠加";
         if(!g||!(roads||places))return;
         status.textContent=places?"加载地图与思源黑体…":"加载当前地图数据…";
@@ -255,13 +256,15 @@ const studioOSM = (() => {
           const k=1200/Math.max(g.w,g.h);
           const layer=raster(data,g.w*k,g.h*k,[0,0,1,1],roads,places&&fontOK,style);
           const parents=mode===2?map.querySelectorAll(".season .aiLayer"):[map];
-          for(const parent of parents){
-            const c=document.createElement("canvas");
-            c.className="osmCanvas";c.width=layer.width;c.height=layer.height;
-            c.getContext("2d").drawImage(layer,0,0);
-            c.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
-            parent.insertBefore(c,parent.querySelector(".roiFrame")?.parentElement||null);
-          }
+          try{
+            for(const parent of parents){
+              const c=document.createElement("canvas");
+              c.className="osmCanvas";c.width=layer.width;c.height=layer.height;
+              c.getContext("2d").drawImage(layer,0,0);
+              c.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+              parent.insertBefore(c,parent.querySelector(".roiFrame")?.parentElement||null);
+            }
+          }finally{layer.width=0;}
           status.innerHTML='<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · 现况';
           if(places&&fontOK)status.append(" · 思源黑体已加载");
           if(places&&!fontOK){
@@ -279,17 +282,23 @@ const studioOSM = (() => {
   function snapshot(){
     const road=$("outRoad").checked,poi=$("outPoi").checked,g=grid();
     const values=sliders($("outStyles")).map(input=>Number(input.value));
-    let layer;
+    let data,layer,layerKey="";
     return {
       enabled:road||poi,
       async draw(ctx,x,y,w,h,crop){
         if(!road&&!poi)return;
         if(!g)throw Error("无地理坐标");
-        if(!layer){
-          const data=await load(g,road,poi);
+        const key=Math.round(w)+"x"+Math.round(h)+"|"+crop.join(",");
+        if(!data)data=await load(g,road,poi);
+        if(!layer||layerKey!==key){
+          if(layer)layer.width=0;
           layer=raster(data,w,h,crop,road,poi,values);
+          layerKey=key;
         }
         ctx.drawImage(layer,x,y,w,h);
+      },
+      dispose(){
+        if(layer){layer.width=0;layer=null;layerKey="";}
       }
     };
   }
