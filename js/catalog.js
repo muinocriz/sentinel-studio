@@ -446,15 +446,37 @@ async function search() {
         r.cloud <= cloud &&
         (!months.length || months.includes(+r.date.slice(5, 7))),
     );
+    let intervalNote = "";
     if ($("sampling").selectedIndex) {
-      let best = new Map();
-      for (let r of results) {
-        let key = r.date.slice(0, 7);
-        if (!best.has(key) || rank(r,best.get(key))<0) best.set(key, r);
+      // Each prefix keeps the best feasible sequence. The compatible prefix
+      // ends before this month and no later than date minus the minimum gap.
+      results.sort((a,b) => a.date.localeCompare(b.date));
+      const month = r => r.date.slice(0,7);
+      const available = new Set(results.map(month));
+      const best = [{count:0, risk:0, cost:0, landsat:0}];
+      const compare = (a,b) => b.count-a.count || a.risk-b.risk ||
+        a.cost-b.cost || a.landsat-b.landsat;
+      let end = 0;
+      for (const row of results) {
+        const cutoff = Date.parse(row.date) - interval * 86400000;
+        while (end < results.length && month(results[end]) < month(row) &&
+               Date.parse(results[end].date) <= cutoff) end++;
+        const prev = best[end];
+        const take = {
+          prev, row, count:prev.count+1, risk:prev.risk+Number(gapRisk(row)),
+          cost:prev.cost+score(row), landsat:prev.landsat+Number(isLand(row))
+        };
+        const skip = best[best.length-1];
+        best.push(compare(take,skip) < 0 ? take : skip);
       }
-      results = [...best.values()];
-    }
-    if (interval) {
+      results = [];
+      for (let node = best[best.length-1]; node.row; node = node.prev) {
+        results.push(node.row);
+        available.delete(month(node.row));
+      }
+      if (available.size) intervalNote = " · 因最小间隔未选中 " +
+        available.size + " 个月（" + [...available].join("、") + "）";
+    } else if (interval) {
       const selected = [];
       for (const r of results.sort(rank))
         if (
@@ -474,7 +496,7 @@ async function search() {
       "图幅云量超限已排除 "+overCloud+" 组 · "+
       (warnings.length?"结果不完整："+warnings.join("，")+"，可重新查询 · ":"")+
       (results.length ? "勾选后取图 · " : "无匹配结果，请调整条件重新查询 · ") +
-      results.length + " 组过境 · 图幅最大云量，区域覆盖待取图确认";
+      results.length + " 组过境 · 图幅最大云量，区域覆盖待取图确认" + intervalNote;
     for (const [i, r] of results.entries()) {
       const label = document.createElement("label");
       label.innerHTML = '<input type="checkbox" value="' + i + '">';
