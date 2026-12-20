@@ -286,6 +286,16 @@ async function catalogPage(url,signal){
 async function search() {
   invalidate();
   const ctrl = (searchAbort = new AbortController());
+  const stop=document.createElement("button"), pages=new AbortController();
+  stop.type="button";
+  stop.textContent="结束检索并使用已有结果";
+  stop.disabled=true;
+  ctrl.signal.addEventListener("abort",()=>{stop.remove(); pages.abort();},{once:true});
+  stop.onclick=()=>{
+    stop.disabled=true;
+    $("note").textContent="正在停止检索并筛选已有结果…";
+    pages.abort();
+  };
   try {
     const g = currentGrid(),
       from = $("from").value,
@@ -327,7 +337,8 @@ async function search() {
     };
     $("ok").disabled = true;
     let all = [];
-    for (let start = first; start <= end;) {
+    $("note").after(stop);
+    scan: for (let start = first; start <= end;) {
       const last = Math.min(end, start + 90 * 86400000 - 1);
       let next =
         catalog +
@@ -344,9 +355,15 @@ async function search() {
           throw Error("分页链接异常");
         seen.add(next);
         $("note").textContent =
-          "检索中 · 已读取 " + all.length + " 个图幅，关闭可取消";
-        const data=await catalogPage(next,ctrl.signal);
+          "检索中 · 已读取 " + all.length + " 个图幅，关闭将放弃结果";
+        let data;
+        try { data=await catalogPage(next,pages.signal); }
+        catch(error){
+          if(!pages.signal.aborted) throw error;
+        }
+        if(pages.signal.aborted) break scan;
         all.push(...data.features);
+        stop.disabled=!all.length;
         next = data.links?.find((l) => l.rel === "next")?.href;
       }
       start = last + 1;
@@ -382,6 +399,8 @@ async function search() {
       results = selected.sort((a, b) => a.date.localeCompare(b.date));
     }
     $("note").textContent =
+      (pages.signal.aborted ? "已提前结束 · 仅筛选已读取的 "+all.length+" 个图幅，日期范围可能不完整 · " : "") +
+      (results.length ? "勾选后取图 · " : "无匹配结果，请调整条件重新查询 · ") +
       results.length + " 组过境 · 图幅最大云量，区域覆盖待取图确认";
     for (const [i, r] of results.entries()) {
       const label = document.createElement("label");
@@ -403,6 +422,7 @@ async function search() {
     if (!ctrl.signal.aborted)
       $("note").textContent = "查询未完成：" + e.message;
   } finally {
+    stop.remove();
     if (!ctrl.signal.aborted) $("ok").disabled = false;
   }
 }
