@@ -33,7 +33,7 @@ function showFrames(list, config) {
   $("scrub").max = list.length - 1;
   const city = areaPreset(config);
   const staleTitle = config.grid && city === CUSTOM_AREA &&
-    config.title === places[config.city]?.[0] + "附近 · 自定义";
+    config.title === places[areaPreset(config)]?.[0] + "附近 · 自定义";
   const title = (!staleTitle && config.title) ||
     (city === CUSTOM_AREA ? "自定义区域" : places[city][0] + "附近 · 自定义");
   document.querySelector("h1").textContent = title;
@@ -53,7 +53,7 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>最低有效覆盖率（%）<input id="minCoverage" type="number" min="1" max="100" step="1" value="98" required></label><div class="note">按取图区域拼接后计算。历史影像可调至 80%，缺失区域不会自动填补。PNG 保留透明缺口，JPEG 缺口呈黑色。</div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button><button hidden id="finish">打开成功帧</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>最低有效覆盖率（%）<input id="minCoverage" type="number" min="1" max="100" step="1" value="98" required></label><div class="note">按取图区域拼接后计算。历史影像可调至 80%，缺失区域不会自动填补。PNG 保留透明缺口，JPEG 缺口呈黑色。</div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button>';
   if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
     $("cloudMode").value = current.cloudMode || "full";
   if (current?.frameFormat === "png") $("frameFormat").value = "png";
@@ -64,7 +64,7 @@ function batchUI() {
   };
   $("load").onclick = ()=>downloadRows();
   for(const id of ["width","cloudMode","frameFormat","minCoverage"]) $(id).addEventListener("change",()=>{
-    $("retryRows").hidden=$("finish").hidden=true;
+    $("retryRows").hidden=true;
     $("progress").textContent="配置已变更，请重新取图";
   });
 }
@@ -122,13 +122,14 @@ async function downloadRows(retry=null) {
     $("progress").textContent = "请先勾选日期";
     return;
   }
+  if (!retry && pendingDownloads && !confirm("新取图成功后将替换本页待载入的 "+pendingDownloads.list.length+" 张影像。取消可先载入。继续取图？")) return;
   const ctrl = (queue = new AbortController()),
     config = { ...draft, minCoverage, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
     list = [], failed=[],
     skipped = retry?.skipped || [], errors = [],
     progress = $("progress");
   const fields = [
-    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea"),
+    ...document.querySelectorAll("#dlg input,#dlg select,#all,#ok,#applyArea,#finish"),
   ];
   fields.forEach((e) => (e.disabled = true));
   const dlg=$("dlg"),toggle=$("dismiss");
@@ -288,16 +289,53 @@ async function downloadRows(retry=null) {
     $("retryRows").textContent=(unfinished.length?"继续未完成及失败 ":"仅重试失败 ")+failed.length+" 张";
     $("retryRows").onclick=()=>downloadRows({failed,previous:list,original,skipped});
   }
-  if (list.length) {
-    $("finish").hidden = false;
-    $("finish").onclick = async () => {
-      const task=dialogTask({locked:true,freeze:true});
-      let saved;
-      try { saved=await openDownloads(list, config); }
-      catch(error){task.finish(error.message,null,true);return;}
-      task.finish("");
-      $("dlg").close("loaded");
-      say("已载入 "+list.length+" 张影像"+(saved?"":" · 未完整保存，请立即导出项目"));
-    };
-  }
+  if (list.length) pendingDownloads = {list, config};
+  renderPendingDownloads();
+}
+
+// Retain only the latest successful batch across dialog rebuilds in this tab.
+let pendingDownloads = null;
+function renderPendingDownloads() {
+  if (!pendingDownloads) return;
+  const {list,config} = pendingDownloads;
+  const dlg=$("dlg"), mode=$("loadMode"), finish=$("finish");
+  const compatible=!!canAppendDownloads(config);
+  $("applyArea").hidden=true;
+  $("ok").classList.remove("pri");
+  $("dismiss").textContent="关闭";
+  mode.hidden=!current;
+  mode.options[0].disabled=!compatible;
+  mode.value=compatible?"append":"replace";
+  finish.hidden=false;
+  finish.textContent="载入已下载影像（"+list.length+" 张）";
+  const grid=config.grid;
+  const description=(places[areaPreset(config)]?.[0] || "自定义区域")+" · "+grid.w/1000+" × "+grid.h/1000+" km · "+config.width+" px";
+  const note=$("taskNote");
+  note.hidden=false;
+  note.textContent="待载入："+description+(current && !compatible?" · 范围或处理设置不同，仅可新建项目":"");
+  const guard=()=>{
+    if (confirm(description+"，共 "+list.length+" 张。现在载入？取消将关闭窗口，待载入结果仅保留到刷新本页或被新批次替换。")){
+      finish.click();
+      return true;
+    }
+    return false;
+  };
+  dlg.preventExit=guard;
+  finish.onclick=async()=>{
+    const append=mode.value==="append";
+    const task=dialogTask({locked:true,freeze:true});
+    dlg.preventExit=()=>true;
+    let saved;
+    try { saved=await openDownloads(list.slice(), {...config}, append); }
+    catch(error){
+      task.finish(error.message,null,true);
+      dlg.preventExit=guard;
+      return;
+    }
+    pendingDownloads=null;
+    draft={...current};
+    task.finish("");
+    dlg.close("loaded");
+    say((append?"追加去重后共 ":"已载入 ")+frames.length+" 张影像"+(saved?"":" · 未完整保存，请立即导出项目"));
+  };
 }

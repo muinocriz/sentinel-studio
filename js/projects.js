@@ -135,16 +135,20 @@ async function switchProject(p) {
   if (current.grid) draft = { ...current };
   draw();
 }
-async function openDownloads(list, config) {
-  await protectProject();
-  let prior;
-  if (
+function canAppendDownloads(config) {
+  return (
     current?.grid &&
     JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
     (current.cloudMode || 'full') === config.cloudMode &&
     (current.frameFormat || "jpeg") === config.frameFormat &&
     current.width === config.width
-  ) {
+  );
+}
+async function openDownloads(list, config, append) {
+  await protectProject();
+  let prior;
+  if (append && !canAppendDownloads(config)) throw Error("项目已变化，请重新选择载入方式");
+  if (append) {
     const combined = new Map(
       frames.map((f, i) => [f.id, { ...f, off: off.has(i), star: fav.has(i) }]),
     );
