@@ -1,6 +1,10 @@
 # 更新日志
 
-当前应用 **0.112.0**。以下按版本倒序记录当时的变化。验收状态见 [QA](docs/QA.md)，原因与处理过程见[问题记录](docs/ISSUES.md)。
+当前应用 **0.113.0**。以下按版本倒序记录当时的变化。验收状态见 [QA](docs/QA.md)，原因与处理过程见[问题记录](docs/ISSUES.md)。
+
+## 0.113.0 · 扩充核心自动化回归测试与静态一致性校验
+
+新增零外部依赖的 Node 内置单元测试套件 `tests/unit.test.mjs`（可由用户运行 `node --test tests/unit.test.mjs`），覆盖 ZIP32 STORE 与 8 路查表 CRC32 往返/篡改拒绝、PNG/JPEG 文件头宽高解析、匀色计数桶直方图与边界保护、`escapeHTML` 转义、目录每月优选 DP（抽离纯函数 `selectMonthly`/`gapRisk`），以及内置模型摘要、`sw.js` 缓存清单与 `index.html` 版本同步一致性校验；同步更新 `tests/README.md`。
 
 ## 0.112.0 · 首屏按需懒加载与 Service Worker 分桶缓存
 

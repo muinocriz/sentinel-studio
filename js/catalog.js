@@ -457,7 +457,6 @@ async function search() {
       }catch(error){warnings.push(s.name+" 分组失败（"+error.message+"）");}
     }
     // Only interval sampling in all-passes mode uses a cloud penalty.
-    const gapRisk=r=>r.id.startsWith("L7_C2_") && r.date>="2003-05-31";
     const score=r=>r.cloud+(isLand(r)?3:0);
     const overCloud=grouped.filter(r=>r.cloud>cloud).length;
     const rank=(a,b)=>Number(gapRisk(a))-Number(gapRisk(b))||score(a)-score(b)||Number(isLand(a))-Number(isLand(b))||a.date.localeCompare(b.date);
@@ -468,34 +467,10 @@ async function search() {
     );
     let intervalNote = "";
     if ($("sampling").selectedIndex) {
-      // Each prefix keeps the best feasible sequence. The compatible prefix
-      // ends before this month and no later than date minus the minimum gap.
-      results.sort((a,b) => a.date.localeCompare(b.date));
-      const month = r => r.date.slice(0,7);
-      const available = new Set(results.map(month));
-      const best = [{count:0, risk:0, cost:0, landsat:0}];
-      const compare = (a,b) => b.count-a.count || a.risk-b.risk ||
-        a.landsat-b.landsat || a.cost-b.cost;
-      let end = 0;
-      for (const row of results) {
-        const cutoff = Date.parse(row.date) - interval * 86400000;
-        while (end < results.length && month(results[end]) < month(row) &&
-               Date.parse(results[end].date) <= cutoff) end++;
-        const prev = best[end];
-        const take = {
-          prev, row, count:prev.count+1, risk:prev.risk+Number(gapRisk(row)),
-          cost:prev.cost+row.cloud, landsat:prev.landsat+Number(isLand(row))
-        };
-        const skip = best[best.length-1];
-        best.push(compare(take,skip) < 0 ? take : skip);
-      }
-      results = [];
-      for (let node = best[best.length-1]; node.row; node = node.prev) {
-        results.push(node.row);
-        available.delete(month(node.row));
-      }
-      if (available.size) intervalNote = " · 因最小间隔未选中 " +
-        available.size + " 个月（" + [...available].join("、") + "）";
+      const { picked, missed } = selectMonthly(results, interval);
+      results = picked;
+      if (missed.length) intervalNote = " · 因最小间隔未选中 " +
+        missed.length + " 个月（" + missed.join("、") + "）";
     } else if (interval) {
       const selected = [];
       for (const r of results.sort(rank))
@@ -540,4 +515,47 @@ async function search() {
     stop.remove();
     if (!ctrl.signal.aborted) $("ok").disabled = false;
   }
+}
+function gapRisk(r) {
+  return r.id.startsWith("L7_C2_") && r.date >= "2003-05-31";
+}
+function selectMonthly(rows, interval = 0) {
+  // Each prefix keeps the best feasible sequence. The compatible prefix
+  // ends before this month and no later than date minus the minimum gap.
+  const sorted = rows.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const month = (r) => r.date.slice(0, 7);
+  const available = new Set(sorted.map(month));
+  const best = [{ count: 0, risk: 0, cost: 0, landsat: 0 }];
+  const compare = (a, b) =>
+    b.count - a.count ||
+    a.risk - b.risk ||
+    a.landsat - b.landsat ||
+    a.cost - b.cost;
+  let end = 0;
+  for (const row of sorted) {
+    const cutoff = Date.parse(row.date) - interval * 86400000;
+    while (
+      end < sorted.length &&
+      month(sorted[end]) < month(row) &&
+      Date.parse(sorted[end].date) <= cutoff
+    )
+      end++;
+    const prev = best[end];
+    const take = {
+      prev,
+      row,
+      count: prev.count + 1,
+      risk: prev.risk + Number(gapRisk(row)),
+      cost: prev.cost + row.cloud,
+      landsat: prev.landsat + Number(isLand(row)),
+    };
+    const skip = best[best.length - 1];
+    best.push(compare(take, skip) < 0 ? take : skip);
+  }
+  const picked = [];
+  for (let node = best[best.length - 1]; node.row; node = node.prev) {
+    picked.push(node.row);
+    available.delete(month(node.row));
+  }
+  return { picked, missed: [...available] };
 }
