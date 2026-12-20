@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.102.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.103.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.103.0 · 每月优先 Sentinel-2
+
+已实现每月优选 P0，沿用现有目录数据，不新增质量掩膜请求。未增加偏好开关或区域云量二次选片。待用户验收。
 
 ## 0.102.0 · 项目包 v3 分级迁移匀色与 AI
 
