@@ -342,14 +342,14 @@ const AI = (() => {
     options();
   }
   function pixels(r){ const pitch=(r.step||10)/(r.scale||4); return Math.round(r.w/pitch)+' × '+Math.round(r.h/pitch); }
-  function key(roi,hash){return [hash+(roi.step===15?'-pan15':''),roi.l,roi.t,roi.w,roi.h].join(':');}
+  function key(roi,hash){return [hash+(roi.step===15?'-pan15':roi.inputSide===160?'-160':''),roi.l,roi.t,roi.w,roi.h].join(':');}
   async function find(f,roi,hash,allowCover=false){
     await ready;
     await ensureRead(state.get(f));
     const items=state.get(f)?.items;
     const exact=items?.find(v=>v.id===key(roi,hash));
     if(exact || !allowCover) return exact;
-    return items?.find(({hash:model,roi:r})=>model===hash && (r.step||10)===(roi.step||10) &&
+    return items?.find(({hash:model,roi:r})=>model===hash && (r.inputSide||128)===(roi.inputSide||128) && (r.step||10)===(roi.step||10) &&
       r.l<=roi.l && r.t>=roi.t && r.l+r.w>=roi.l+roi.w && r.t-r.h<=roi.t-roi.h);
   }
   async function selectResult(f,v,out,status){

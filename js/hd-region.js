@@ -36,7 +36,7 @@ const hdRegionForm=`
   <div role="alert" id="hdWarning"></div>`;
 
 let lastHDRegion;
-function bindHDRegion(g,photo,crop=null,step=10,scale=4){
+function bindHDRegion(g,photo,crop=null,step=10,scale=4,inputSide=128){
   const pitch=step/scale;
   const W=Math.round(g.w/pitch),H=Math.round(g.h/pitch);
   const maxW=Math.min(W,HD_LIMIT),maxH=Math.min(H,HD_LIMIT);
@@ -81,7 +81,7 @@ function bindHDRegion(g,photo,crop=null,step=10,scale=4){
     $('hdShade').style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,'+
       l+'% '+t+'%,'+r+'% '+t+'%,'+r+'% '+b+'%,'+l+'% '+b+'%,'+l+'% '+t+'%)';
     for(const [id,v] of Object.entries({hdIW:Math.ceil(w/scale),hdIH:Math.ceil(h/scale),hdOW:w,hdOH:h})) $(id).value=v;
-    const roi=area(),{w:iw,h:ih,width,height,blocks,raw,buffers}=hdBudget(roi);
+    const roi=area(),{w:iw,h:ih,width,height,blocks,raw,buffers}=hdBudget({...roi,inputSide});
     const [lon,lat]=proj4(zoneCRS(g.epsg),'EPSG:4326',[roi.l+roi.w/2,roi.t-roi.h/2]);
     $('hdGeo').textContent='中心 '+lon.toFixed(5)+'°, '+lat.toFixed(5)+'° · '+(roi.w*roi.h/1e6).toFixed(2)+' km²';
     const mib=bytes=>(bytes/1048576).toFixed(1);

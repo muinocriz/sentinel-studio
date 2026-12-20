@@ -15,6 +15,7 @@ function hd(profile){
       (available.some(landModelKey)?'<option value="auto">Landsat · 内置轻量 ×3 · 10 m 网格（实验）</option>':'')+
       (available.some(panEligible)&&!available.some(f=>panEligible(f)&&f.panPixels)?'<option value="pan">L7–9 · B8 融合后 ×3（5 m 输出网格，实验）</option>':'')+
       '<option value="local">Landsat · 本地 RGBN ×3 · 10 m 网格</option>'+
+      '<option value="local160">Landsat · 本地 RGBN ×3 · 160 → 480（需 ONNX）</option>'+
       '<option value="experimental">Landsat · SEN2SRLite ×4 · 7.5 m 网格（跨传感器实验）</option>'+
       (mixed?'<option value="s2">Sentinel-2 · ×4 · 2.5 m 网格</option>':'')+
       '</select></label><p>内置 ×3 仅用同一区域四景模拟 90→30 m 训练，未验证真实 10 m 细节。×4 未针对 Landsat 训练，可能产生虚假地物。像素间距不代表实测分辨率。</p>'+
@@ -25,8 +26,9 @@ function hd(profile){
   }
   const pan=profile==='pan';
   const auto=profile==='auto'||pan;
-  const land=auto||profile==='local'||profile==='experimental';
-  const scale=(auto||profile==='local')?3:4,step=pan?15:land?30:10;
+  const side=profile==='local160'?160:128;
+  const land=auto||side===160||profile==='local'||profile==='experimental';
+  const scale=(auto||side===160||profile==='local')?3:4,step=pan?15:land?30:10;
   const targets=available.filter(item=>(!pan||panEligible(item))&&isLand(item)===land&&(!auto||landModelKey(item)));
   const f=targets[0], g=current?.grid;
   if(!indices.length) return say('请先选好要处理的影像');
@@ -81,12 +83,14 @@ function hd(profile){
   }
   processingDialog('一键高清 · '+(batch?modes[mode]+' · '+targets.length+' 张（单张估算）':f.date),
     '<fieldset id="hdOptions">'+hdRegionForm+
+    (side===160?'<p>适用于已转换为 RGB、近红外顺序的四通道 ×3 ONNX。归一化与逆归一化需封装在模型内。未内置 Land2Sent 权重，不能直接读取训练检查点。</p>':'')+
     (pan?'<p>优先在线获取 B8（已授权的 CDSE 可能消耗额度），也可指定本地同景 B8。单边上限 37.5 km。仅 RGB 注入可用细节，缺口保留重采样值。内置模型未针对融合输入训练，5 m 为输出间距。</p><label>本地 Collection 2 B8.TIF（可选，多选）<input type="file" multiple id="hdPanFiles" accept=".tif,.tiff"></label>':'')+
     '<div id="hdGeo" aria-live="polite"></div><details ' + (auto?"hidden":scale===3?"open":"") + '><summary>本地 ONNX · ×'+scale+'</summary>'+
-    '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×'+(128*scale)+'×'+(128*scale)+'）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
+    '<label>选择可信的 RGBN 反射率模型（1×4×'+side+'×'+side+' → 1×4×'+(side*scale)+'×'+(side*scale)+'）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
     '<p id="hdPlan"></p><b id="hdCache">'+hint+'</b><br><small>点击开始后自动预检、补取四波段并推理。关闭可取消。运行库由 jsDelivr 提供。尚未验证模型等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
+      if(side===160)roi.inputSide=side;
       if(pan&&Math.max(roi.w,roi.h)>37500)throw Error('B8 融合请缩小至单边 37.5 km 以内');
       if(!auto&&scale===3&&!file) throw Error("请先选择本地四波段 ×3 ONNX 模型");
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
@@ -123,7 +127,7 @@ function hd(profile){
           worker ??= new Worker(hdWorkerURL,{type:'module'});
           status.textContent=file?'预检本地模型…':auto?'预检 '+satelliteLabel(frame)+' ×3…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
-          ({hash}=await run({init:true,file,scale,key}));
+          ({hash}=await run({init:true,file,scale,key,side}));
           loadedKey=key;
           signal.throwIfAborted();
 
@@ -200,7 +204,7 @@ function hd(profile){
         return {warning:!saved};
       }finally{controls.disabled=false;if(batch && frames.includes(f)) draw();}
     },'开始高清推理');
-  const area=bindHDRegion(g,photos[frames.indexOf(f)],region,step,scale);
+  const area=bindHDRegion(g,photos[frames.indexOf(f)],region,step,scale,side);
   $('dlg').addEventListener('close',release,{once:true});
   $('hdModel').onchange=()=>{
     retry=null;

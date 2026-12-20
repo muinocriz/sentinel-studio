@@ -73,8 +73,9 @@ function hdBudget(roi){
   const w=Math.ceil(roi.w/step),h=Math.ceil(roi.h/step);
   const width=Math.round(roi.w*scale/step),height=Math.round(roi.h*scale/step);
   const blocks=Math.ceil(w/96)*Math.ceil(h/96);
-  const raw=(w+32)*(h+32*Math.ceil(h/384))*8;
-  const buffers=(w+32)*(Math.min(h,384)+32)*16+w*h*4+width*Math.min(height,384)*4;
+  const pad=(roi.inputSide||128)-96;
+  const raw=(w+pad)*(h+pad*Math.ceil(h/384))*8;
+  const buffers=(w+pad)*(Math.min(h,384)+pad)*16+w*h*4+width*Math.min(height,384)*4;
   return {w,h,width,height,blocks,raw,buffers};
 }
 async function inferHD(f,roi,run,signal,status,detail){
@@ -111,7 +112,8 @@ async function inferHD(f,roi,run,signal,status,detail){
 }
 async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detail){
   const {w,h,width,height,blocks}=hdBudget(roi);
-  const {step,scale}=roi, blockSize=128*scale, margin=16*scale;
+  const {step,scale,inputSide:side=128}=roi;
+  const pad=side-96,halo=pad/2,blockSize=side*scale,margin=halo*scale;
   const sources=await sourceItems(f,current.grid,signal);
   const writer=hdPNG(width,height);
   const longest=Math.max(width,height);
@@ -128,20 +130,20 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   }
   try{
     const previews={};
-    const stride=w+32;
+    const stride=w+pad;
     let done=0,valid=0,fused=0;
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
-      const bands=await readBands(f,{...roi,l:roi.l-16*step,t:roi.t+(16-sy)*step,w:(w+32)*step,h:(rows+32)*step},
-        stride,rows+32,['red','green','blue','nir'],signal,step,sources);
+      const bands=await readBands(f,{...roi,l:roi.l-halo*step,t:roi.t+(halo-sy)*step,w:(w+pad)*step,h:(rows+pad)*step},
+        stride,rows+pad,['red','green','blue','nir'],signal,step,sources);
       if(detail){
         // Apply the same gain to overlapping context rows to prevent stripe seams.
-        for(let j=0;j<rows+32;j++){
-          const y=sy+j-16;
+        for(let j=0;j<rows+pad;j++){
+          const y=sy+j-halo;
           if(y<0||y>=detail.height)continue;
           for(let x=0;x<detail.width;x++){
-            const value=detail.gains[y*detail.width+x],i=j*stride+x+16;
+            const value=detail.gains[y*detail.width+x],i=j*stride+x+halo;
             if(!value||!Number.isFinite(bands[0][i]))continue;
             for(let c=0;c<3;c++)bands[c][i]*=value/128;
             fused++;
@@ -150,7 +152,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
       }
       const image=original.createImageData(w,rows);
       for(let y=0;y<rows;y++) for(let x=0;x<w;x++){
-        const i=(y+16)*stride+x+16,p=4*(y*w+x);
+        const i=(y+halo)*stride+x+halo,p=4*(y*w+x);
         if(!Number.isFinite(bands[0][i])) continue;
         for(let c=0;c<3;c++) image.data[p+c]=bands[c][i]*850;
         image.data[p+3]=255;
@@ -163,16 +165,16 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
         for(let x=0;x<w;x+=96){
           signal.throwIfAborted();
           status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
-          const input=new Float32Array(4*128*128);
-          for(let j=0;j<128;j++) for(let i=0;i<128;i++){
-            const k=Math.min(rows+31,y+j)*stride+Math.min(w+31,x+i);
-            for(let c=0;c<4;c++) input[c*16384+j*128+i]=bands[c][k]||0;
+          const input=new Float32Array(4*side*side);
+          for(let j=0;j<side;j++) for(let i=0;i<side;i++){
+            const k=Math.min(rows+pad-1,y+j)*stride+Math.min(w+pad-1,x+i);
+            for(let c=0;c<4;c++) input[c*side*side+j*side+i]=bands[c][k]||0;
           }
           const {values}=await run(input);
           const bw=Math.min(96,w-x);
           const block=tile.createImageData(bw*scale,bh*scale);
           for(let j=0;j<block.height;j++) for(let i=0;i<block.width;i++){
-            if(!Number.isFinite(bands[0][(y+16+Math.floor(j/scale))*stride+x+16+Math.floor(i/scale)])) continue;
+            if(!Number.isFinite(bands[0][(y+halo+Math.floor(j/scale))*stride+x+halo+Math.floor(i/scale)])) continue;
             const k=(j+margin)*blockSize+i+margin,p=4*(j*block.width+i);
             for(let c=0;c<3;c++) block.data[p+c]=values[c*blockSize*blockSize+k]*850;
             block.data[p+3]=255;

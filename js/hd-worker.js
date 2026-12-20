@@ -1,4 +1,4 @@
-let outputSide=512;
+let inputSide=128,outputSide=512;
 let ort, session;
 const sentinel={
   digest:'adedaacb492c79c6c0d94cbd50296ce9bd43e2a5314a9cda71a3d7ba8342367c',
@@ -76,7 +76,7 @@ async function builtin(key){
   return {bytes,hash:digest};
 }
 async function predict(data){
-  const input=new ort.Tensor('float32',data,[1,4,128,128]);
+  const input=new ort.Tensor('float32',data,[1,4,inputSide,inputSide]);
   const outputs=await session.run({[session.inputNames[0]]:input});
   const result=outputs[session.outputNames[0]];
   try{
@@ -90,7 +90,8 @@ async function predict(data){
 self.onmessage=async ({data})=>{
   try{
     if(data.init){
-      outputSide=data.scale===3?384:512;
+      inputSide=data.file&&data.scale===3&&data.side===160?160:128;
+      outputSide=inputSide*(data.scale===3?3:4);
       if(!await navigator.gpu?.requestAdapter()) throw Error('Worker 无可用 GPU 适配器');
       const root='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
       ort=await import(root+'ort.webgpu.min.mjs');
@@ -102,7 +103,7 @@ self.onmessage=async ({data})=>{
       session=await ort.InferenceSession.create(bytes,{executionProviders:['webgpu']});
       if(session.inputNames.length!==1||session.outputNames.length!==1)
         throw Error('需要单输入单输出模型');
-      await predict(new Float32Array(4*128*128).fill(.15));
+      await predict(new Float32Array(4*inputSide*inputSide).fill(.15));
       postMessage({hash});
     }else{
       const values=await predict(data);
