@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.90.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.90.1**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.90.1 · 作品导出命名
+
+图片、视频、序列和图文包优先使用标题栏当前内容（含预填标题），清理文件名禁用字符后若为空，依次使用项目城市、“自定义”。保留日期、时间和格式后缀。
 
 ## 0.78.0 · 接入 Landsat 内置轻量 ×3 和批量自动选模
 
