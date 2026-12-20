@@ -269,51 +269,74 @@ async function windowData(asset, bounds, spacing, signal, cacheKey=null) {
     signal.throwIfAborted();
     if(hit) return rasterReader(hit);
   }
+  let requestError;
   async function request({ headers }) {
-    const { buf, contentRange, contentType } = await fetchBlock(url, headers.Range, signal);
-    const start = Number(headers.Range.match(/\d+/)[0]);
-    return {
-      ok: true,
-      status: 206,
-      getData: () => buf,
-      getHeader: key => key.toLowerCase() === "content-range"
-        ? contentRange || `bytes ${start}-${start + buf.byteLength - 1}/${asset["file:size"] || "*"}`
-        : key.toLowerCase() === "content-type" ? contentType || "application/octet-stream" : null,
-    };
+    const range = headers.Range;
+    try {
+      const { buf, contentRange, contentType } = await fetchBlock(url, range, signal);
+      const start = Number(range.match(/\d+/)[0]);
+      const end = start + buf.byteLength - 1;
+      const total = Number(asset["file:size"]);
+      // The bundled GeoTIFF reader accepts null for unknown size, but rejects "/*".
+      const known = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(contentRange?.trim() || "");
+      if (!buf.byteLength) throw Error("分段响应为空");
+      if (known && (+known[1] !== start || +known[2] !== end || +known[3] <= end))
+        throw Error("响应分段与请求范围不一致");
+      const size = known ? +known[3] : total;
+      const header = Number.isSafeInteger(size) && size > end
+        ? "bytes " + start + "-" + end + "/" + size : null;
+      return {
+        ok: true,
+        status: 206,
+        getData: () => buf,
+        getHeader: key => key.toLowerCase() === "content-range" ? header
+          : key.toLowerCase() === "content-type" ? contentType || "application/octet-stream" : null,
+      };
+    } catch (error) {
+      signal.throwIfAborted();
+      requestError ??= Error("分段读取 " + range + " · " + error.message);
+      throw error;
+    }
   }
-  // BlockedSource.groupBlocks coalesces contiguous 256 KiB blocks per read.
-  const tif = await GeoTIFF.fromCustomClient(
-    { request },
-    { blockSize: 262144, cacheSize: 32 },
-    signal,
-  );
-  const base = await tif.getImage(),
-    [x0, , , y0] = base.getBoundingBox();
-  let im = base, min=0, max=Infinity;
-  for (let i = 1, n = await tif.getImageCount(); i < n; i++) {
-    const next = await tif.getImage(i);
-    const resolution=next.getResolution(base)[0];
-    if (resolution > spacing * 1.02) {max=resolution;break;}
-    min=resolution;
-    im = next;
-  }
-  const [dx, dy] = im.getResolution(base);
-  const l = Math.max(0, Math.floor((bounds[0] - x0) / dx)),
-    r = Math.min(im.getWidth(), Math.ceil((bounds[2] - x0) / dx));
-  const t = Math.max(0, Math.floor((bounds[3] - y0) / dy)),
-    b = Math.min(im.getHeight(), Math.ceil((bounds[1] - y0) / dy));
-  if (l >= r || t >= b) return null;
-  const data = await im.readRasters({
-    window: [l, t, r, b],
-    interleave: true,
-    signal,
-  });
-  const raster={x0,y0,dx,dy,l,r,t,b,samples:im.getSamplesPerPixel(),data};
-  if(cacheKey){
-    await storeScl(cacheKey,bounds,min,max,raster,signal).catch(()=>{});
+  try {
+    // BlockedSource.groupBlocks coalesces contiguous 256 KiB blocks per read.
+    const tif = await GeoTIFF.fromCustomClient(
+      { request },
+      { blockSize: 262144, cacheSize: 32 },
+      signal,
+    );
+    const base = await tif.getImage(),
+      [x0, , , y0] = base.getBoundingBox();
+    let im = base, min=0, max=Infinity;
+    for (let i = 1, n = await tif.getImageCount(); i < n; i++) {
+      const next = await tif.getImage(i);
+      const resolution=next.getResolution(base)[0];
+      if (resolution > spacing * 1.02) {max=resolution;break;}
+      min=resolution;
+      im = next;
+    }
+    const [dx, dy] = im.getResolution(base);
+    const l = Math.max(0, Math.floor((bounds[0] - x0) / dx)),
+      r = Math.min(im.getWidth(), Math.ceil((bounds[2] - x0) / dx));
+    const t = Math.max(0, Math.floor((bounds[3] - y0) / dy)),
+      b = Math.min(im.getHeight(), Math.ceil((bounds[1] - y0) / dy));
+    if (l >= r || t >= b) return null;
+    const data = await im.readRasters({
+      window: [l, t, r, b],
+      interleave: true,
+      signal,
+    });
+    const raster={x0,y0,dx,dy,l,r,t,b,samples:im.getSamplesPerPixel(),data};
+    if(cacheKey){
+      await storeScl(cacheKey,bounds,min,max,raster,signal).catch(()=>{});
+      signal.throwIfAborted();
+    }
+    return rasterReader(raster);
+  } catch (error) {
     signal.throwIfAborted();
+    // BlockedSource can replace a rejected request with a generic aggregate error.
+    throw requestError || error;
   }
-  return rasterReader(raster);
 }
 async function mosaic(row, g, width, parent, mode = 'full', format = 'jpeg') {
   const job = new AbortController();

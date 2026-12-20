@@ -1,6 +1,6 @@
 # 开发进度与待办
 
-当前应用 **0.81.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.81.1**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
 
 ## 0.78.0 · 接入 Landsat 内置轻量 ×3 和批量自动选模
 
@@ -218,3 +218,8 @@ OSM 路网、地标独立读取，按需切换三个 Overpass 节点。预览及
 ## 0.81.0 · 联合检索
 
 按北京时间从早到晚逐月查询，仅查所选月份。1982 年起查 Landsat，2015 年起同时查 Sentinel-2。显示当前年月、完整月份数及图幅数。两源合并后统一按月优选、应用最小间隔。云量上限不变，择优时云量相差不超过 3 个百分点优先 Sentinel-2。
+
+
+## 0.81.1
+
+修复分段响应未暴露文件总大小且目录缺少文件尺寸时的 GeoTIFF 解析问题。Landsat 取图失败时标注波段，保留底层分段请求错误。

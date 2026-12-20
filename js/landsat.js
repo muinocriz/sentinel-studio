@@ -67,7 +67,12 @@ async function signLand(url,signal){
 }
 async function landPixels(it,bounds,step,signal,mode){
   const bands=await Promise.all(['red','green','blue','scl'].slice(0,mode==='catalog'?3:4).map(k=>
-    windowData(it.assets[k],bounds,k==="scl"&&mode==="fast"?Math.max(100,step):step,signal,k==='scl'?sclAsset(it):null)));
+    windowData(it.assets[k],bounds,k==="scl"&&mode==="fast"?Math.max(100,step):step,signal,k==='scl'?sclAsset(it):null)
+      .catch(error=>{
+        signal.throwIfAborted();
+        const band={red:'红光',green:'绿光',blue:'蓝光',scl:'QA_PIXEL'}[k];
+        throw Error('Landsat '+band+' · '+error.message);
+      })));
   const rgb=(x,y)=>{
     const out=new Uint8ClampedArray(3);
     for(let i=0;i<3;i++){
