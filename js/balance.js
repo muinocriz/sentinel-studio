@@ -80,7 +80,7 @@ function matchLight(base,target,histogram,strength){
   target.ctx.putImageData(target.pixels,0,0);
 }
 function openBalance(){
-  if(mode===0) return say('请在双图对比、四季拼图或延时视频中使用自动匀色');
+  if(mode===0) return say('请在双图对比、拼图模式或延时视频中使用自动匀色');
   const scope=mode;
   const selected=(scope===3 ? active() : layout())
     .filter(i=>i!==undefined && hasSource(frames[i]));

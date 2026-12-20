@@ -56,7 +56,7 @@ function seasonOptions(i, year) {
     .filter(j => seasonIndex(j) === i && (!year || frameYear(j) === year))
     .sort((x, y) => (frames[x].cloud ?? 101) - (frames[y].cloud ?? 101));
 }
-function quarters() {
+function legacyQuarters() {
   const base = seasonBase();
   return seasons.map((name, i) => {
     const chosen = design[name];
@@ -66,40 +66,107 @@ function quarters() {
     return pool.find(j => frameYear(j) === base);
   });
 }
-function resetSeasons(year = seasonBase()) {
-  design.seasonBase = year;
-  for (const name of seasons) delete design[name];
-  draw();
+// Persist stable frame IDs so append, merge and reordering preserve cell assignments.
+const collageHistory = new WeakMap();
+function collage(){
+  const stored=design.collage;
+  if(stored && Array.isArray(stored.cells) && collageHistory.has(stored)) return stored;
+  const legacy=design.seasonBase || seasons.some(k=>Number.isInteger(design[k]));
+  const initial=legacy?legacyQuarters():active().slice(0,4);
+  const ids=Array.isArray(stored?.cells)?stored.cells:initial.map(i=>frames[i]?.id);
+  const c=design.collage={
+    cells:Array.from({length:11},(_,i)=>ids[i]??null),
+    template:["square","row","column","nine"].includes(stored?.template)?stored.template:"square",
+    count:Number.isInteger(stored?.count)?Math.max(2,Math.min(11,stored.count)):4,
+    color:/^#[a-f0-9]{6}$/i.test(String(stored?.color))?String(stored.color):"#ffffff",
+    width:Number.isInteger(stored?.width)?Math.max(0,Math.min(32,stored.width)):6,
+    outer:stored?.outer!==false, dates:stored?.dates!==false, full:stored?.full===true
+  };
+  collageHistory.set(c,{pos:0,undo:[]});
+  return c;
 }
-function chooseSeasonYear(i, year) {
-  design.seasonBase = seasonBase();
-  design[seasons[i]] = seasonOptions(i, year)[0];
-  draw();
+function collageGrid(){
+  const c=collage();
+  const [cols,rows]={square:[2,2],row:[c.count,1],column:[1,c.count],nine:[3,3]}[c.template];
+  return {cols,rows,n:cols*rows};
 }
-function yearOptions(years, current) {
-  return [...new Set(years)].filter(y => /^\d{4}$/.test(y)).sort().reverse()
-    .map(y => '<option' + (y === current ? ' selected' : '') + '>' + y + '</option>').join('');
+function quarters(){
+  const byId=new Map(active().map(i=>[frames[i].id,i]));
+  return collage().cells.slice(0,collageGrid().n).map(id=>byId.get(id));
 }
-function seasonPanel() {
-  const base = seasonBase(), chosen = quarters();
-  if (!design.seasonBase) {
-    for (const name of seasons)
-      if (!chosen.includes(design[name])) delete design[name];
+function editGrid(action,value,refresh=true){
+  const c=collage(), state=collageHistory.get(c), {n}=collageGrid(), p=state.pos;
+  const used=quarters();
+  if(action==="undo"){
+    const last=state.undo.pop();
+    if(last){Object.assign(c,last.c);state.pos=last.pos}
+  }else if(action==="focus"){
+    state.pos=value;
+  }else{
+    if(["place","swap","sort","fill","template","count"].includes(action)){
+      state.undo.push({c:{cells:c.cells.slice(),template:c.template,count:c.count},pos:p});
+      if(state.undo.length>32)state.undo.shift();
+    }
+    switch(action){
+      case "template": c.count=n;c.template=value;break;
+      case "count": c.count=Math.min(11,Math.max(2,n+value));break;
+      case "place":
+        c.cells[p]=frames[value]?.id??null;
+        if(value!==null){
+          const empty=quarters().indexOf(undefined);
+          if(empty>=0)state.pos=empty;
+        }
+        break;
+      case "swap":
+        [c.cells[p],c.cells[value]]=[c.cells[value],c.cells[p]];
+        state.pos=value;break;
+      case "sort":
+        c.cells.splice(0,n,...used.sort((a,b)=>date(a).localeCompare(date(b))).map(i=>frames[i]?.id??null));break;
+      case "fill":{
+        const pool=active().filter(i=>!used.includes(i));
+        used.forEach((i,k)=>{if(i===undefined&&pool.length)c.cells[k]=frames[pool.shift()].id});
+        if(quarters().includes(undefined))say("入选影像不足，可手动重复选用同一张");
+        break;
+      }
+      case "reset": Object.assign(c,{width:6,color:"#ffffff",outer:true,dates:true});break;
+      default: c[action]=value;
+    }
   }
-  design.seasonBase = base;
-  const count = chosen.filter(j => j !== undefined).length;
-  return `<label class="line">基准年<select onchange="resetSeasons(this.value)">${yearOptions([base, ...active().map(frameYear)], base)}</select>${count}/4 已选</label>` +
-    seasons.map((name, i) => {
-      const j = chosen[i], year = j === undefined ? base : frameYear(j);
-      const years = [...new Set(seasonOptions(i).map(frameYear))].sort().reverse();
-      const picker = `<select aria-label="${name}季年份" onchange="chooseSeasonYear(${i},this.value)">${yearOptions([base,...years],year)}</select>`;
-      const dates = j === undefined ? '缺图' + years.map(y =>
-        `<button type="button" onclick="chooseSeasonYear(${i},'${y}')">用 ${y} 年</button>`).join('')
-        : `<select aria-label="${name}季日期" onchange="design['${name}']=Number(this.value);draw()">` +
-          seasonOptions(i, year).map(k => `<option value="${k}"${k === j ? ' selected' : ''}>${date(k)}</option>`).join('') + '</select>';
-      return `<div class="line seasonRow">${name}${picker}${dates}</div>`;
-    }).join('') +
-    '<button type="button" onclick="resetSeasons()">恢复同年默认</button>';
+  state.pos=Math.min(state.pos,collageGrid().n-1);
+  if(refresh) draw();
+}
+function collagePanel(){
+  const c=collage(), {pos,undo}=collageHistory.get(c), {n}=collageGrid(), list=quarters();
+  const btn=(name,code,sel=false,disabled=false)=>`<button type="button" ${disabled?"disabled":""} ${sel?'aria-pressed="true" style="background:#23496f;color:white"':""} onclick="${code}">${name}</button>`;
+  return `<div class="line">${btn("兴趣区域","editGrid('full',false)",!c.full)}${btn("全域","editGrid('full',true)",c.full)}</div>
+    <small>${c.full?"忽略兴趣框，保留原设置":framing.box()[2]===1&&framing.box()[3]===1?"当前未裁切，可在兴趣区域设置比例":"所有格子共用兴趣框"}</small>
+    <div class="line" style="flex-wrap:wrap">${Object.entries({square:"2×2",row:"单行",column:"单列",nine:"3×3"}).map(([k,v])=>btn(v,"editGrid('template','"+k+"')",c.template===k)).join("")}</div>
+    ${["row","column"].includes(c.template)?`<div class="line">${btn("−","editGrid('count',-1)",false,n<=2)}${n} 格${btn("＋","editGrid('count',1)",false,n>=11)}</div>`:""}
+    <small>已选 ${list.filter(i=>i!==undefined).length}/${n} · 暂存 ${c.cells.slice(n).filter(Boolean).length} 格</small>
+    <div class="line">${btn("补齐空格","editGrid('fill')")}${btn("日期升序","editGrid('sort')")}</div>
+    <label class="line">第 ${pos+1} 格<select style="min-width:0;flex:1" onchange="editGrid('place',this.value===''?null:+this.value)"><option value="">空格</option>${active().map(i=>`<option value="${i}" ${list[pos]===i?"selected":""}>${date(i)} · #${i+1}</option>`).join("")}</select></label>
+    <small>点格后从影像库选图，拖动格子换位</small>
+    <div class="line">${btn("前移","editGrid('swap',"+(pos-1)+")",false,!pos)}${btn("后移","editGrid('swap',"+(pos+1)+")",false,pos===n-1)}${btn("清空","editGrid('place',null)")}</div>
+    <div class="line">边框<input aria-label="边框色" type="color" value="${c.color}" oninput="collage().color=this.value;fit();scheduleSave()">${btn("黑","editGrid('color','#000000')")}${btn("白","editGrid('color','#ffffff')")}</div>
+    <label class="line">粗细<input style="min-width:0;flex:1" type="range" min="0" max="32" value="${c.width}" oninput="collage().width=+this.value;this.nextElementSibling.textContent=this.value+' px';fit();scheduleSave()"><small>${c.width} px</small></label>
+    <div class="line">${["outer","dates"].map((k,j)=>`<label><input type="checkbox" ${c[k]?"checked":""} onchange="editGrid('${k}',this.checked)">${j?"拍摄日期":"外框"}</label>`).join("")}</div>
+    <div class="line">${btn("撤销排版","editGrid('undo')",false,!undo.length)}${btn("重置样式","editGrid('reset')")}</div>`;
+}
+function gridDrop(event,k){
+  event.preventDefault();
+  const data=event.dataTransfer.getData("application/x-studio-cell");
+  if(!data)return;
+  const [kind,i]=data.split(":");
+  if(kind==="slot"&&+i<collageGrid().n){
+    editGrid("focus",+i,false);editGrid("swap",k);
+  }else if(kind==="frame"&&active().includes(+i)){
+    editGrid("focus",k,false);pick(+i);
+  }
+}
+function gridPreview(src){
+  const c=collage(), {pos}=collageHistory.get(c), {cols,rows}=collageGrid();
+  return `<div class="quarters" style="grid-template:repeat(${rows},minmax(0,1fr))/repeat(${cols},minmax(0,1fr))">${quarters().map((i,k)=>
+    `<button type="button" class="season" aria-pressed="${pos===k}" aria-label="第 ${k+1} 格 ${i===undefined?'空':date(i)}" draggable="true" ondragstart="event.dataTransfer.setData('application/x-studio-cell','slot:${k}')" ondragover="event.preventDefault()" ondrop="gridDrop(event,${k})" onclick="editGrid('focus',${k});document.querySelectorAll('.quarters button')[${k}].focus({preventScroll:true})">${i===undefined?'＋ '+(k+1):src(i)+(c.dates?'<b>'+date(i)+'</b>':'')}</button>`).join("")}</div>`;
 }
 function selectFrame(key, label, list, value) {
   return (
@@ -141,7 +208,7 @@ function selectionPanel() {
               " 天",
           );
   }
-  return seasonPanel();
+  return collagePanel();
 }
 function imageAt(i) {
   const img = new Image();

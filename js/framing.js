@@ -11,6 +11,7 @@ const framing = (() => {
     };
   }
   function box(){
+    if(mode===2 && collage().full)return [0,0,1,1];
     const r=read(), [a,b]=r.ratio.split(":").map(Number);
     if(!b) return [0,0,1,1];
     const aspect=a/b*frames[now].h/frames[now].w;
@@ -19,7 +20,7 @@ const framing = (() => {
   }
   function update(){
     const [x,y,w,h]=box();
-    const on=read().ratio!==ratios[0];
+    const on=read().ratio!==ratios[0] && !(mode===2&&collage().full);
     $("roiScale").disabled=!on;
     $("roiSize").textContent=on?Math.round(w*frames[now].w)+" × "+Math.round(h*frames[now].h)+" px · 单幅":"完整影像";
     for(const el of document.querySelectorAll("#map .roiFrame")){
@@ -28,9 +29,11 @@ const framing = (() => {
     }
   }
   function save(patch){
+    if(mode===2)collage().full=false;
     design.roi={...read(),...patch};
     const [x,y,w,h]=box();
     Object.assign(design.roi,{x:x+w/2,y:y+h/2});
+    if(mode===2){fit();$("info").innerHTML='<div class="gap">'+collagePanel()+"</div>"}
     update();
     window.scheduleSave?.();
   }
@@ -42,7 +45,7 @@ const framing = (() => {
     ratio.onchange=()=>save({ratio:ratio.value});
     scale.oninput=()=>save({scale:+scale.value});
     const map=$("map");
-    for(const parent of mode===2?map.querySelectorAll(".season .aiLayer"):[map]){
+    for(const parent of mode===2?[]:[map]){
       const mask=document.createElement("div"),el=document.createElement("div");
       mask.style.cssText="position:absolute;inset:0;overflow:hidden;pointer-events:none";
       el.className="roiFrame";

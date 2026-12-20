@@ -803,7 +803,12 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     .osmStyles button{font:inherit;font-size:12px;padding:5px 7px;margin:3px 3px 3px 0}
     .exportLayers>.osmStyles,.exportLayers>div{max-width:100%;min-width:0}
     #osmStatus a{color:inherit}
-  .seasonRow {flex-wrap:wrap;gap:6px}
+  .quarters{box-sizing:border-box}
+    .quarters .season{border:0;border-radius:0;min-width:0;min-height:0;padding:0;overflow:hidden;container-type:inline-size;cursor:grab}
+    .quarters .season[aria-pressed=true]::after{content:"";position:absolute;inset:0;border:2px solid #89c2ff;pointer-events:none}
+    .quarters .season b{font-size:min(12px,11cqw);top:4%;left:3%;padding:1% 2%;pointer-events:none}
+    .quarters .aiLayer img{object-fit:fill}
+    .seasonRow {flex-wrap:wrap;gap:6px}
     .seasonRow select {width:auto;max-width:100%;min-width:0}
     .seasonRow select:last-child {flex:1 0 112px}
   </style>

@@ -6,7 +6,7 @@ const photos = [
 const $ = (id) => document.getElementById(id),
   days = [14, 19, 29],
   date = (i) => frames[i].date,
-  modes = ["影像预览", "双图对比", "四季拼图", "延时视频"],
+  modes = ["影像预览", "双图对比", "拼图模式", "延时视频"],
   ids = [0, 1, 2],
   fav = new Set(),
   off = new Set(),
@@ -81,7 +81,7 @@ function draw() {
     visibleFrames()
       .map(
         (i) =>
-          `<div class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${date(i)} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${date(i)}</time><small>${satelliteLabel(frames[i])} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}${frames[i].coverage < 98 && Number.isFinite(frames[i].coverage) ? " · "+(frames[i].coverage<90?"明显缺失":"轻度缺失")+" "+Math.floor(frames[i].coverage*10)/10+"% 覆盖":""}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
+          `<div draggable="${mode===2&&!off.has(i)}" ondragstart="if(mode===2)event.dataTransfer.setData('application/x-studio-cell','frame:${i}')" class="tile ${i === now ? "sel" : ""} ${off.has(i) ? "dim" : ""}" onclick="pick(${i})"><button type="button" class="pickFrame" id="pick-${i}" aria-label="查看 ${date(i)} 第 ${i+1} 张影像" aria-pressed="${i===now}" onclick="event.stopPropagation();keyboardPick(${i})">${AI.thumbnail(i)}</button><div><time>${date(i)}</time><small>${satelliteLabel(frames[i])} · ${frames[i].trash ? "回收站" : off.has(i) ? "已排除" : frames[i].locked ? "已锁定" : frames[i].cloud == null ? "真彩色" : frames[i].cloud.toFixed(1) + "% 云"}${frames[i].coverage < 98 && Number.isFinite(frames[i].coverage) ? " · "+(frames[i].coverage<90?"明显缺失":"轻度缺失")+" "+Math.floor(frames[i].coverage*10)/10+"% 覆盖":""}</small>${AI.badge(i)}</div><span class="sp"></span><button class="flat ${fav.has(i) ? "gold" : ""}" aria-pressed="${fav.has(i)}" aria-label="收藏 ${date(i)}" onclick="event.stopPropagation();star(${i})">${fav.has(i) ? "★" : "☆"}</button></div>`,
       )
       .join("") || "<small>当前筛选下没有影像</small>";
   $("day").textContent = date(now);
@@ -156,20 +156,7 @@ function paint() {
         : src(a.at(-1)) +
           AI.source(a[0],true) +
           `<div class="labels"><b>${date(a[0])}</b><b>${date(a.at(-1))}</b></div><div class="divider" id="edge" style="left:${cut}%"><b>‹ ›</b></div><input class="compare" aria-label="卷帘分界" type="range" min="0" max="100" value="${cut}" oninput="slide(this.value)">`;
-  if (mode === 2)
-    img =
-      '<div class="quarters">' +
-      quarters()
-        .map(
-          (frame, i) =>
-            '<div class="season">' +
-            (frame !== undefined ? src(frame) : "暂无影像") +
-            "<b>" +
-            seasons[i] + (frame === undefined ? "" : " · " + date(frame)) +
-            "</b></div>",
-        )
-        .join("") +
-      "</div>";
+  if (mode === 2) img=gridPreview(src);
   if (mode === 3 && !a.length) img = '<div class="empty">请先恢复影像</div>';
   $("view").innerHTML =
     '<div class="map" id="map">' +
@@ -179,7 +166,7 @@ function paint() {
     "</div>";
   $("chip").textContent =
     zoom === 1
-      ? ["RGB · 预览", "WIPE · 预览", "四季 · 预览", "PLAY · 预览"][mode]
+      ? ["RGB · 预览", "WIPE · 预览", "拼图 · 预览", "PLAY · 预览"][mode]
       : Math.round(zoom * 100) + "%";
   const visible=mode===1?a:mode===2?quarters():[now];
   const enhanced=visible.flatMap(i=>AI.layers(i));
@@ -193,7 +180,19 @@ function fit() {
   let v = $("view"),
     m = $("map");
   if (!m) return;
-  const ratio = frames[now].w / frames[now].h;
+  let ratio = frames[now].w / frames[now].h;
+  if(mode===2 && m.querySelector(".quarters")){
+    const c=collage(), {cols,rows}=collageGrid(), [x,y,w,h]=framing.box();
+    const edge=c.outer?2:0;
+    const width=frames[now].w*w*cols+(cols-1+edge)*c.width;
+    const height=frames[now].h*h*rows+(rows-1+edge)*c.width;
+    ratio=width/height;
+    const gap=c.width*Math.min(v.clientWidth/width,v.clientHeight/height);
+    Object.assign(m.querySelector(".quarters").style,{background:c.color,gap:gap+"px",padding:(c.outer?gap:0)+"px"});
+    for(const layer of m.querySelectorAll(".aiLayer")){
+      Object.assign(layer.style,{left:-100*x/w+"%",top:-100*y/h+"%",width:100/w+"%",height:100/h+"%"});
+    }
+  }
   let h = Math.min(v.clientHeight, v.clientWidth / ratio);
   m.style.height = h + "px";
   m.style.width = h * ratio + "px";
@@ -236,9 +235,9 @@ function change(i) {
 }
 function pick(i) {
   stop();
-  if (mode === 2) design.seasonBase = seasonBase();
+
   now = i;
-  if (mode === 2 && !off.has(i)) design[seasons[seasonIndex(i)]] = i;
+  if (mode === 2 && !off.has(i)) editGrid("place",i,false);
   if (mode === 1 || off.has(i)) mode = 0;
   draw();
 }
