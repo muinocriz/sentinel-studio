@@ -77,6 +77,23 @@ const setupCDSE=(()=>{
     else download(await new Response(stream).blob(),filename);
     status.textContent=handle?'已保存 '+filename:'已交给浏览器保存 '+filename;
   }
+  window.cdsePanReady=()=>!!token&&Date.now()<expires;
+  window.cdsePan=async(ids,g,width,height,signal)=>{
+    if(!window.cdsePanReady())throw Error('未连接 CDSE');
+    const date=ids[0].split('_')[3].replace(/^(....)(..)(..)$/, '$1-$2-$3');
+    const response=await fetch('https://sh.dataspace.copernicus.eu/api/v1/process',{
+      method:'POST',signal,credentials:'omit',redirect:'error',cache:'no-store',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'image/tiff'},
+      body:JSON.stringify({
+        input:{bounds:{bbox:[g.l,g.t-g.h,g.l+g.w,g.t],properties:{crs:'http://www.opengis.net/def/crs/EPSG/0/'+g.epsg}},
+          data:[{type:'landsat-ot-l1',dataFilter:{timeRange:{from:date+'T00:00:00Z',to:date+'T23:59:59.999Z'}}}]},
+        output:{width,height,responses:[{identifier:'default',format:{type:'image/tiff'}}]},
+        evalscript:'//VERSION=3\\nfunction setup(){return {input:["B08","dataMask"],output:{bands:1,sampleType:"FLOAT32"}}} function evaluatePixel(p){return [p.dataMask?p.B08:0]}'
+      })
+    });
+    if(!response.ok)throw Error('CDSE B8 HTTP '+response.status);
+    return GeoTIFF.fromArrayBuffer(await response.arrayBuffer());
+  };
   return function(){
     const panel=$('cdsePanel');
     panel.addEventListener('input',e=>e.stopPropagation());
@@ -84,7 +101,7 @@ const setupCDSE=(()=>{
       '<p>需要获准的 CDSE 公开客户端、PKCE S256、站点跨域权限及回调地址</p>'+
       '<code style="overflow-wrap:anywhere"></code><label>公开 Client ID<input autocomplete="off" placeholder="不要填写密钥或密码"></label>'+
       '<button>授权连接</button> <button>断开</button>'+
-      '<p>查询目录并勾选过境后选择一个图幅。下载完整 SAFE ZIP，可能超过 1 GB，工坊暂不解析此包。</p>'+
+      '<p>授权后可按需请求 Landsat 8/9 同日 B8，消耗服务额度。Sentinel-2 查询目录并勾选过境后选择一个图幅。下载完整 SAFE ZIP，可能超过 1 GB，工坊暂不解析此包。</p>'+
       '<select aria-label="CDSE 产品" style="max-width:100%"></select><button>下载原产品</button><p role="status"></p>');
     panel.querySelector('code').textContent=redirect;
     const input=panel.querySelector('input'), select=panel.querySelector('select'), status=panel.querySelector('[role=status]');

@@ -387,7 +387,7 @@ function planTiles(tiles,g){
 }
 
 async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
-  const step = Math.max(isLand(row)?30:10, g.w / width, g.h / 2160),
+  const step = row.pan?.gains ? 15 : Math.max(isLand(row)?30:10, g.w / width, g.h / 2160),
     w = Math.round(g.w / step),
     h = Math.round(g.h / step);
   const canvas = tileThread ? new OffscreenCanvas(w, h) : document.createElement("canvas");
@@ -395,6 +395,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
   canvas.height = h;
   const ctx = canvas.getContext("2d"),
     img = ctx.createImageData(w, h);
+  let enhanced=0;
   let valid = 0,
     cloud = 0,
     shadow = 0,
@@ -463,6 +464,11 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
         if ([8, 9, 10].includes(c)) cloud++;
         if (c === 3) shadow++;
         valid++;
+        const gain=row.pan?.gains?.[y*w+x];
+        if(gain){
+          for(let c=0;c<3;c++)pixel[c]=pixel[c]*gain/128;
+          enhanced++;
+        }
         img.data.set(pixel.subarray(0, 3), pos);
         img.data[pos + 3] = 255;
       }
@@ -486,6 +492,7 @@ async function renderFrame(row, g, width, signal, mode, format = 'jpeg') {
       .map(sceneName)
       .join(" + "),
     coverage,
+    ...(row.pan?{panPixels:enhanced,panNote:enhanced?'':row.pan.reason||'B8 未覆盖有效彩色像素'}:{}),
     cloudMode: mode,
     catalogCloud: row.tiles.every(it => Number.isFinite(it.properties["eo:cloud_cover"]))
       ? row.cloud : null,

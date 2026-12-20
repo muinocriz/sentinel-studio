@@ -1,6 +1,6 @@
 # Sentinel Studio · 哨兵二号影像工坊
 
-**v0.83.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.84.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
 
@@ -84,3 +84,8 @@ MP4 和 WebM 按画幅短边提供 1080P、2K（默认 1440 px）、4K（2160 px
 ## 离线模型工具
 
 [转换与分传感器微调](docs/LANDSAT.md) · 需自备授权模型或训练数据。
+
+
+## 0.84.0 · Landsat 取图按需获取 B8 与全色融合
+
+L7–9 默认尝试 15 米全色锐化，可关闭。L7/8 匹配 Google 旧归档同轨同日 C1 T1，L8/9 已授权时优先使用 CDSE Process 同日 B08（消耗额度）。归档可用性、跨域和授权未实测。单边超过 2500 px 或没有可用 B8 时保留常规彩色。有效区用 3×3 局部增益，可能只覆盖部分区域，跨集合配准有误差，不用于定量分析。

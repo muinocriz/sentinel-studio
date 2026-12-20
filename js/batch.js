@@ -53,17 +53,18 @@ function showFrames(list, config) {
 }
 function batchUI() {
   $("batch").innerHTML =
-    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label>最低有效覆盖率（%）<input id="minCoverage" type="number" min="1" max="100" step="1" value="98" required></label><div class="note">按取图区域拼接后计算。历史影像可调至 80%，缺失区域不会自动填补。PNG 保留透明缺口，JPEG 缺口呈黑色。</div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button>';
+    '<div class="row gap"><button id="all">全选</button><select id="width"><option>720</option><option selected>1080</option><option>1440</option></select><button id="load" class="pri">取图</button></div><label id="panChoice"><input type="checkbox" id="autoPan" checked> L7–9 优先融合 B8（15 米，覆盖目标宽度设置，最长边 2500 px）</label><div class="note" id="panHelp">尝试公开历史归档，已授权时 L8/9 优先请求 CDSE（消耗额度）。缺失时保留原生彩色，部分区域可能未锐化。</div><label>最低有效覆盖率（%）<input id="minCoverage" type="number" min="1" max="100" step="1" value="98" required></label><div class="note">按取图区域拼接后计算。历史影像可调至 80%，缺失区域不会自动填补。PNG 保留透明缺口，JPEG 缺口呈黑色。</div><label>云量统计<select id="cloudMode"><option value="fast">区域快速估算（约 100 米）</option><option value="full">区域原精度</option><option value="catalog">仅图幅最大云量（跳过质量掩膜）</option></select></label><label>存储格式<select id="frameFormat"><option value="jpeg">JPEG 94%（默认）</option><option value="png">PNG 无损</option></select></label><div class="note">PNG 保留拼接后的像素，文件较大。切换格式会另建项目，单包素材上限 256 MiB。</div><label>下载速度<select id="downloadSpeed"><option value="safe">兼容 · 2 张 / 6 请求</option><option value="auto" selected>均衡（自动）· 最高 6 张 / 16 请求</option><option value="fast">高速 · 最高 8 张 / 24 请求</option><option value="max">极限 · 最高 12 张 / 32 请求</option></select></label><div class="note">按设备能力及网络状态自动调整，遇限流降速；档位不是服务商额度。</div><div id="progress" class="info" role="status"></div><button hidden id="retryRows">重试失败项</button>';
   if (current?.grid && JSON.stringify(current.grid) === JSON.stringify(draft.grid))
     $("cloudMode").value = current.cloudMode || "full";
   if (current?.frameFormat === "png") $("frameFormat").value = "png";
+  $("panChoice").hidden=$("panHelp").hidden=!results.some(panEligible);
   $("all").onclick = () => {
     let a = [...document.querySelectorAll("#hits input")],
       on = a.some((e) => !e.checked);
     a.forEach((e) => (e.checked = on));
   };
   $("load").onclick = ()=>downloadRows();
-  for(const id of ["width","cloudMode","frameFormat","minCoverage"]) $(id).addEventListener("change",()=>{
+  for(const id of ["width","cloudMode","frameFormat","minCoverage","autoPan"]) $(id).addEventListener("change",()=>{
     $("retryRows").hidden=true;
     $("progress").textContent="配置已变更，请重新取图";
   });
@@ -124,7 +125,7 @@ async function downloadRows(retry=null) {
   }
   if (!retry && pendingDownloads && !confirm("新取图成功后将替换本页待载入的 "+pendingDownloads.list.length+" 张影像。取消可先载入。继续取图？")) return;
   const ctrl = (queue = new AbortController()),
-    config = { ...draft, minCoverage, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
+    config = { ...draft, autoPan:$("autoPan").checked, minCoverage, frameFormat: $("frameFormat").value, width: +$("width").value, cloudMode: $("cloudMode").value },
     list = [], failed=[],
     skipped = retry?.skipped || [], errors = [],
     progress = $("progress");
@@ -146,6 +147,7 @@ async function downloadRows(retry=null) {
   $("load").textContent = "停止";
   $("retryRows").hidden=$("finish").hidden = true;
   const budget = downloadBudget($("downloadSpeed").value, config.grid, config.width);
+  if(config.autoPan&&rows.some(panEligible))budget.frames=Math.min(2,budget.frames);
   const initial = Math.min(budget.requests, budget.requests <= 8 ? budget.requests : 12);
   if (rangeControl.cooldown <= Date.now()) rangeControl.setLimit(initial);
   else rangeControl.setLimit(Math.min(initial, rangeControl.limit));
@@ -174,7 +176,9 @@ async function downloadRows(retry=null) {
       (wait ? " · 限流冷却 " + wait + " 秒" : "") + (lastWarning ? " · " + lastWarning : "");
   }
   async function take(row) {
+    const panWanted=config.autoPan&&panEligible(row);
     const key = JSON.stringify([
+      ...(panWanted?["b8-v1"]:[]),
       ...(config.frameFormat === "png" ? ["png"] : []),
       ...(config.cloudMode === 'full' ? [] : [config.cloudMode]),
       config.grid,
@@ -187,12 +191,14 @@ async function downloadRows(retry=null) {
           (current.frameFormat || "jpeg") === config.frameFormat &&
           (current.cloudMode || 'full') === config.cloudMode &&
           JSON.stringify(current.grid) === JSON.stringify(config.grid) &&
-          frames.find((f) => f.id === row.id)) ||
+          frames.find((f) => f.id === row.id && (!panEligible(row)||!!f.panPixels===panWanted))) ||
         memory.get(key) ||
         (await window.restoreFrame?.(key));
       ctrl.signal.throwIfAborted();
+      if(panWanted&&!frame?.panPixels)frame=null;
       if (!frame) {
-        frame = await mosaic({...row,minCoverage}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
+        const pan=panWanted?await panDetail(row,config.grid,ctrl.signal):null;
+        frame = await mosaic({...row,minCoverage,pan}, config.grid, config.width, ctrl.signal, config.cloudMode, config.frameFormat);
         frame.key = key;
         await window.cacheFrame?.(frame);
         networkDone++;
@@ -281,6 +287,8 @@ async function downloadRows(retry=null) {
     " 张" + (ctrl.signal.aborted ? "（已停止 · 未处理 "+unfinished.length+" 张）" : "") +
     " · 已持久化 "+list.filter(f=>!f.temporary).length+" · 仅本次会话 "+list.filter(f=>f.temporary).length+" · 缓存 " + cached + " · 已接收 " + ((rangeControl.bytes - baseBytes) / 1048576).toFixed(1) +
     " MiB · 重试 " + (rangeControl.retries - baseRetries) + " 次。" +
+    (config.autoPan&&list.some(panEligible)?" B8 融合 "+list.filter(f=>f.panPixels).length+" 张（可能局部）。"+
+      [...new Set(list.filter(f=>f.panNote).map(f=>f.panNote))].map(note=>"回退原彩色："+note+"。").join(""):"")+
     (lastWarning ? lastWarning + "。" : "") + errors.join("；") +
     (skipped.length ? " 覆盖不足可调低门槛后重新取图。"+skipped.map(s=>s.detail).join("；") : "");
   failed.push(...unfinished);

@@ -1,6 +1,94 @@
+// Optional display detail only. No credentials in frames or worker messages.
+const panEligible=f=>/^L[789]_C2_/.test(f.id);
+async function archivePan(id,g,signal){
+  const [sat,,path,date]=id.split('_');
+  if(!/^L[CE]0[78]$/.test(sat)||!/^\d{6}$/.test(path)||!/^\d{8}$/.test(date))
+    throw Error('旧归档无此卫星');
+  const prefix=sat+'/01/'+path.slice(0,3)+'/'+path.slice(3)+'/'+sat+'_L1TP_'+path+'_'+date+'_';
+  const api='https://storage.googleapis.com/storage/v1/b/gcp-public-data-landsat/o';
+  const response=await fetch(api+'?'+new URLSearchParams({prefix,fields:'items(name,size)',maxResults:150}),{signal,credentials:'omit'});
+  if(!response.ok)throw Error('归档 HTTP '+response.status);
+  const files=(await response.json()).items||[];
+  const item=files.find(({name})=>{
+    const [dir,file]=name.split('/').slice(-2);
+    return name.startsWith(prefix)&&/_01_T1$/.test(dir)&&file===dir+'_B8.TIF';
+  });
+  if(!item)throw Error('未匹配同轨同日 B8');
+  const url=new URL(api+'/'+encodeURIComponent(item.name)+'?alt=media');
+  let failure;
+  const tif=await GeoTIFF.fromCustomClient({async request({headers}){
+    try{
+      const {buf}=await fetchBlock(url,headers.Range,signal);
+      const start=Number(headers.Range.match(/\d+/)[0]);
+      return {ok:true,status:206,getData:()=>buf,getHeader:k=>k.toLowerCase()==='content-range'
+        ? 'bytes '+start+'-'+(start+buf.byteLength-1)+'/'+item.size:'application/octet-stream'};
+    }catch(e){failure=e;throw e;}
+  }},{blockSize:262144,cacheSize:32},signal);
+  try{return await panReader(null,g,signal,tif);}catch(e){throw failure||e;}
+}
+async function panDetail(frame,g,parent){
+  const width=Math.round(g.w/15),height=Math.round(g.h/15);
+  if(!panEligible(frame)||!width||!height)return {};
+  if(Math.max(width,height)>2500)return {reason:'B8 单边超过 2500 像素'};
+  const ctrl=new AbortController(),signal=ctrl.signal;
+  const cancel=()=>ctrl.abort();
+  parent.throwIfAborted();
+  parent.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(cancel,45000);
+  try{
+    const ids=frame.itemIds||frame.tiles.map(t=>t.id);
+    const readers=[],issues=[];
+    if(/^L[89]/.test(frame.id)&&window.cdsePanReady?.()){
+      try{
+        const tif=await cdsePan(ids,g,width,height,signal);
+        const im=await tif.getImage();
+        if(im.getWidth()!==width||im.getHeight()!==height||im.getSamplesPerPixel()!==1)
+          throw Error('B8 尺寸不符');
+        const [pixels]=await im.readRasters({signal});
+        readers.push((x,y)=>panGain(pixels,width,height,Math.floor((x-g.l)*width/g.w),Math.floor((g.t-y)*height/g.h)));
+      }catch(e){issues.push(e.message);}
+    }
+    if(!readers.length&&frame.id[1]!=='9'){
+      for(const id of ids){
+        signal.throwIfAborted();
+        try{const read=await archivePan(id,g,signal);if(read)readers.push(read);}
+        catch(e){issues.push(e.message);}
+      }
+    }
+    if(!readers.length)return {reason:issues[0]||'未连接 CDSE 或无可用 B8'};
+    const gains=new Uint8Array(width*height);
+    let used=0;
+    for(let j=0;j<height;j++){
+      if(j%128===0){await new Promise(r=>setTimeout(r,0));signal.throwIfAborted();}
+      for(let i=0;i<width;i++){
+        for(const read of readers){
+          const gain=read(g.l+(i+.5)*g.w/width,g.t-(j+.5)*g.h/height);
+          if(!Number.isFinite(gain))continue;
+          gains[j*width+i]=Math.round(128*(1+.75*(gain-1)));
+          used++;break;
+        }
+      }
+    }
+    return used?{width,height,gains}:{reason:'B8 无有效重叠'};
+  }catch(e){
+    parent.throwIfAborted();
+    return {reason:signal.aborted?'B8 超时':e.message};
+  }finally{clearTimeout(timer);parent.removeEventListener('abort',cancel);}
+}
+function panGain(pixels,stride,height,i,j){
+  if(i<1||j<1||i>=stride-1||j>=height-1)return;
+  const k=j*stride+i;
+  let sum=0;
+  for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){
+    const n=pixels[k+a*stride+c];
+    if(!(n>0))return;
+    sum+=n;
+  }
+  return Math.min(1.4,Math.max(.6,9*pixels[k]/sum));
+}
 // Local C2 Level-1 B8 + Level-2 RGB. Transfer bounded high frequencies only.
-async function panReader(file,g,signal){
-  const tif=await GeoTIFF.fromBlob(file), im=await tif.getImage();
+async function panReader(file,g,signal,remote){
+  const tif=remote||await GeoTIFF.fromBlob(file), im=await tif.getImage();
   const epsg=im.getGeoKeys()?.ProjectedCSTypeGeoKey;
   const [dx,dy]=im.getResolution(),[x0,, ,y0]=im.getBoundingBox();
   if(!/^32[67](0[1-9]|[1-5][0-9]|60)$/.test(epsg)||im.getSamplesPerPixel()!==1||
@@ -16,17 +104,7 @@ async function panReader(file,g,signal){
   const [pixels]=await im.readRasters({window:[l,t,r,b],signal});
   return (x,y)=>{
     const p=project([x,y]),i=Math.floor((p[0]-x0)/dx)-l,j=Math.floor((p[1]-y0)/dy)-t;
-    const stride=r-l;
-    if(i<1||j<1||i>=stride-1||j>=b-t-1)return;
-    const k=j*stride+i,center=pixels[k];
-    if(!center)return;
-    let sum=0;
-    for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){
-      const n=pixels[k+a*stride+c];
-      if(!n)return;
-      sum+=n;
-    }
-    return Math.min(1.4,Math.max(.6,9*center/sum));
+    return panGain(pixels,r-l,b-t,i,j);
   };
 }
 function openPan(){
