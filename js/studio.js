@@ -19,6 +19,47 @@ const $ = (id) => document.getElementById(id),
   active = () => ids.filter((i) => !off.has(i)),
   stat = (k, v) =>
     '<div class="stat"><span>' + k + "</span><b>" + v + "</b></div>";
+const lazyAssets = new Map();
+function loadScript(src, globalName, label = src) {
+  if (globalName && globalThis[globalName]) return Promise.resolve(globalThis[globalName]);
+  if (!lazyAssets.has(src)) {
+    lazyAssets.set(src, new Promise((ok, no) => {
+      const tag = document.createElement("script");
+      tag.src = src;
+      tag.onload = () => ok(globalName ? globalThis[globalName] : true);
+      tag.onerror = () => {
+        tag.remove();
+        lazyAssets.delete(src);
+        no(Error(label + "加载失败"));
+      };
+      document.head.append(tag);
+    }));
+  }
+  return lazyAssets.get(src);
+}
+function loadStyle(href, label = href) {
+  if (!lazyAssets.has(href)) {
+    lazyAssets.set(href, new Promise((ok, no) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = () => ok(true);
+      link.onerror = () => {
+        link.remove();
+        lazyAssets.delete(href);
+        no(Error(label + "样式加载失败"));
+      };
+      document.head.append(link);
+    }));
+  }
+  return lazyAssets.get(href);
+}
+const ensureLeaflet = () => Promise.all([
+  loadStyle("./vendor/leaflet.css", "地图"),
+  loadScript("./vendor/leaflet.js", "L", "地图库"),
+]);
+const ensureGeoTIFF = () => loadScript("./vendor/geotiff.js", "GeoTIFF", "GeoTIFF 解码库");
+const ensureFflate = () => loadScript("./vendor/fflate.js", "fflate", "压缩库");
 let now = 0,
   mode = 0,
   filter = 0,

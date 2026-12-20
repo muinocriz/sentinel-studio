@@ -500,6 +500,7 @@ async function output() {
               .join("\n\n"),
           ].join("\n\n");
           progress("正在打包图文…");
+          await ensureFflate();
           const bytes=new Uint8Array(await png.arrayBuffer());
           if(!task.active()) return;
           receipt=download(

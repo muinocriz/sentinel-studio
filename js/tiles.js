@@ -439,6 +439,8 @@ async function windowData(asset, bounds, spacing, signal, cacheKey=null,readRang
     };
   }
   try {
+    if (typeof GeoTIFF === "undefined") await ensureGeoTIFF();
+    signal.throwIfAborted();
     // Reuse open GeoTIFF & overview directory when a shared hdRangeReader is supplied.
     let opened;
     if(readRange.tiffs){

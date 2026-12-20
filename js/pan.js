@@ -15,6 +15,8 @@ async function archivePan(id,g,signal){
   });
   if(!item)throw Error('未匹配同轨同日 B8');
   const url=new URL(api+'/'+encodeURIComponent(item.name)+'?alt=media');
+  if (typeof GeoTIFF === "undefined") await ensureGeoTIFF();
+  signal.throwIfAborted();
   let failure;
   const tif=await GeoTIFF.fromCustomClient({async request({headers}){
     try{
@@ -96,6 +98,7 @@ function panGain(pixels,stride,height,i,j){
 }
 // Local C2 Level-1 B8 + Level-2 RGB. Transfer bounded high frequencies only.
 async function panReader(file,g,signal,remote){
+  if (!remote && typeof GeoTIFF === "undefined") await ensureGeoTIFF();
   const tif=remote||await GeoTIFF.fromBlob(file), im=await tif.getImage();
   const epsg=im.getGeoKeys()?.ProjectedCSTypeGeoKey;
   const [dx,dy]=im.getResolution(),[x0,, ,y0]=im.getBoundingBox();

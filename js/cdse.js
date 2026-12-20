@@ -93,6 +93,7 @@ const setupCDSE=(()=>{
     });
     if(response.status===401) disconnect();
     if(!response.ok)throw Error('CDSE B8 HTTP '+response.status);
+    if(typeof GeoTIFF === "undefined") await ensureGeoTIFF();
     return GeoTIFF.fromArrayBuffer(await response.arrayBuffer());
   };
   return function(){

@@ -527,6 +527,7 @@ async function importFiles(input) {
       const d = m.slice(1).join("-");
       let blob = f;
       if (/\.tiff?$/i.test(f.name)) {
+        await ensureGeoTIFF();
         const tif = await GeoTIFF.fromBlob(f),
           im = await tif.getImage();
         if (im.getSamplesPerPixel() < 3) throw Error("仅支持 RGB 真彩色 TIFF");

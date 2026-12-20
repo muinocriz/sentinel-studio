@@ -1,20 +1,5 @@
-let encoderLibPromise;
 function encoderLib() {
-  if (window.Mediabunny) return Promise.resolve(window.Mediabunny);
-  if (!encoderLibPromise) {
-    encoderLibPromise = new Promise((ok, no) => {
-      const tag = document.createElement("script");
-      tag.src = "./vendor/mediabunny.js";
-      tag.onload = () => ok(window.Mediabunny);
-      tag.onerror = () => {
-        tag.remove();
-        encoderLibPromise = null;
-        no(Error("编码库加载失败"));
-      };
-      document.head.append(tag);
-    });
-  }
-  return encoderLibPromise;
+  return loadScript("./vendor/mediabunny.js", "Mediabunny", "编码库");
 }
 async function addStaticDuration(source, startSec, durationSec, signal) {
   let elapsed = 0;
@@ -108,13 +93,16 @@ function videoDialog() {
             }),
             stem + "." + (format ? "webm" : "mp4"),
           );
-        } else
+        } else {
+          await ensureFflate();
+          ctl.signal.throwIfAborted();
           receipt=download(
             new Blob([fflate.zipSync(entries, { level: 0 })], {
               type: "application/zip",
             }),
             stem + "-frames.zip",
           );
+        }
         commitOutputSettings();
         msg.textContent = "生成完成";
         task.finish(selected.length+" 张 · "+outW+" × "+outH+" px · "+receipt,"再次下载");

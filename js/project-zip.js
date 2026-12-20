@@ -102,9 +102,10 @@ const archiveWorker=(()=>{
       return {crc,sha256,buffer};
     },
     async zlib(bytes,{level=3,needHash=false}={}){
-      const copy=bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.slice():bytes.slice();
+      const copy=bytes.slice();
       const res=await call({op:'zlib',buffer:copy.buffer,level,needHash},[copy.buffer]);
       if(res) return {out:res.out,sha256:res.sha256};
+      if(typeof fflate==='undefined') await ensureFflate();
       const sha256=needHash?await hash(bytes):'';
       return {out:fflate.zlibSync(bytes,{level}),sha256};
     },
@@ -112,6 +113,7 @@ const archiveWorker=(()=>{
       const copy=bytes.slice();
       const res=await call({op:'unzlib',buffer:copy.buffer,maxOut},[copy.buffer]);
       if(res) return res.out;
+      if(typeof fflate==='undefined') await ensureFflate();
       return maxOut>0?fflate.unzlibSync(bytes,{out:new Uint8Array(maxOut)}):fflate.unzlibSync(bytes);
     }
   };

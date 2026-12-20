@@ -6,7 +6,7 @@
 
 1. 确认 Pages 发布源对应 master 根目录或等效发布工作流。保留根目录 index.html、sw.js、.nojekyll（如有）、cdse-callback.html，以及 js、vendor、assets、models 和依赖许可。tools 中的模型转换脚本不参与网页运行。
 2. 资源按仓库子路径解析。默认 ONNX 位于 models/sen2sr-lite-rgbn-x4.onnx，随站发布，按需下载。模型更新需同步 js/hd-worker.js 中的 SHA-256、文件字节数及 [来源说明](DATA.md)。运行库按需从 jsDelivr 获取。
-3. 应用资源变动时同步 index.html 的版本号和 sw.js 的缓存版本、资源清单。单纯补文档不改变应用版本。静态缓存使用批量写入，清单中的文件缺失可能导致新 Service Worker 安装失败。
+3. 应用资源变动时同步 index.html 的版本号和 sw.js 的应用外壳版本（`shellVersion`）及资源清单；第三方库（`vendor` 桶）或样片/基础资源（`assets` 桶）升级时单独递增对应桶版本，普通应用更新不再重复下载未变动的第三方库与样片。Leaflet、GeoTIFF、fflate 与 Mediabunny 首屏不阻塞加载，按需触发并由 Service Worker 离线缓存。单纯补文档不改变应用版本。静态缓存使用批量写入，清单中的文件缺失可能导致新 Service Worker 安装失败。
 4. 使用 CDSE 时，公开客户端的回调地址需与页面显示的完整 HTTPS 路径一致，包括仓库子目录和 cdse-callback.html。不得在静态资源内加入密码或客户端密钥。
 
 ## 按功能定位发布遗漏

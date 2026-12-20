@@ -105,6 +105,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,strip,detail){
   }
   signal.addEventListener('abort',cancel,{once:true});
   try{
+    if((low&&width>4096)&&typeof CompressionStream==='undefined'&&typeof fflate==='undefined') await ensureFflate();
     writer=(!low||width<=4096)?await hdBackgroundPNG(width,height,signal):hdPNG(width,height);
     signal.throwIfAborted();
     const previews={};
@@ -295,6 +296,7 @@ async function hdBackgroundPNG(width,height,signal){
   }catch{
     stop();
     signal.throwIfAborted();
+    if(typeof CompressionStream==='undefined'&&typeof fflate==='undefined') await ensureFflate();
     return hdPNG(width,height);
   }
   let pending;

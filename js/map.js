@@ -70,9 +70,20 @@ function mapRefresh(g) {
     .invalidateSize()
     .fitBounds(outline.getBounds(), { padding: [12, 12], animate: false });
 }
-function mapToggle() {
+let mapLoading = null;
+async function mapToggle() {
   if (!$("mapFields")?.open) return;
-  if (!sceneMap) mapInit();
+  if (!sceneMap) {
+    if (!mapLoading) mapLoading = ensureLeaflet().finally(() => { mapLoading = null; });
+    try {
+      await mapLoading;
+    } catch (e) {
+      if ($("mapFields")?.open) say(e.message);
+      return;
+    }
+    if (!$("mapFields")?.open || !$("dlg")?.open || sceneMap) return;
+    mapInit();
+  }
   try {
     mapRefresh(currentGrid());
   } catch {}

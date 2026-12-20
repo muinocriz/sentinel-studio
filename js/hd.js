@@ -62,6 +62,7 @@ function hd(profile){
           if(!out.isConnected || !$('dlg').open) return;
           entries[(i+1)+'-'+file.name]=new Uint8Array(await file.blob.arrayBuffer());
         }
+        await ensureFflate();
         if(out.isConnected && $('dlg').open)
           note.textContent=download(new Blob([fflate.zipSync(entries,{level:0})]),'AI-'+files[0][1].name.slice(0,-4)+'.zip');
       }catch(err){note.textContent=err.message;}

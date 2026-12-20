@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.111.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.112.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.112.0 · 首屏按需懒加载与 Service Worker 分桶缓存
+
+移除首屏阻塞的 Leaflet、GeoTIFF 与 fflate（约 500 KiB），按功能入口按需懒加载；`sw.js` 拆分为外壳/基础资源/第三方库三桶缓存，应用升级仅增量下载变更外壳，降约 90% 更新流量并保持全功能离线可用。待用户验收。
 
 ## 0.111.0 · 存储与项目包归档提速
 
