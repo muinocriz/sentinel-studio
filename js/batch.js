@@ -246,6 +246,8 @@ async function downloadRows(retry=null) {
         if(frame.temporary) await cacheFrame(frame);
         cached++;
       }
+      await rememberMaskIndex(frame,row.tiles,ctrl.signal);
+      ctrl.signal.throwIfAborted();
       rememberFrame(key,frame);
       list.push(frame);
     } catch (e) {

@@ -73,14 +73,18 @@ function toggleBalance(){
 }
 async function balanceSample(i,policy,signal,stats){
   const f=frames[i],g=current.grid;
+  const scale=Math.min(1,Math.sqrt(78000/(f.w*f.h)));
+  const w=Math.max(1,Math.floor(f.w*scale)),h=Math.max(1,Math.floor(f.h*scale));
+  const sample={id:f.id,itemIds:f.itemIds,w,h};
   let kind='rgb',mask=null;
   const start=performance.now();
   if(policy!=='rgb'){
-    mask=await localFrameMask(f,g,true);
+    mask=await localFrameMask(sample,g,true);
+    if(!mask && w*h!==f.w*f.h)mask=await localFrameMask(f,g,true);
     if(mask)kind='precise';
     else if(policy==='precise'){
       stats.fetch++;
-      mask=await preciseMask(f,g,signal);
+      mask=await preciseMask(f,g,sample,signal);
       kind='precise';
     }else{
       mask=await localFrameMask(f,g,false);
@@ -91,8 +95,6 @@ async function balanceSample(i,policy,signal,stats){
   stats.mask+=performance.now()-start;
   signal.throwIfAborted();
   const t=performance.now();
-  const scale=Math.min(1,Math.sqrt(78000/(f.w*f.h)));
-  const w=Math.max(1,Math.floor(f.w*scale)),h=Math.max(1,Math.floor(f.h*scale));
   const img=new Image();
   img.src=photos[i];
   await img.decode();
@@ -108,6 +110,7 @@ async function balanceSample(i,policy,signal,stats){
     const k=j*4;
     if(p[k+3]<240)continue;
     if(mask){
+      if(mask.length===w*h){small[j]=mask[j];continue;}
       const y=Math.floor((Math.floor(j/w)+.5)*f.h/h);
       small[j]=mask[y*f.w+Math.floor((j%w+.5)*f.w/w)];
     }else{
@@ -147,7 +150,7 @@ function balanceLane(signal){
 
 function balancePairKey(a,b,histogram,policy){
   if(!a.itemIds?.length||!b.itemIds?.length)return null;
-  return JSON.stringify(['lut-v1',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.key,f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
+  return JSON.stringify(['lut-v2',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.key,f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
 }
 function openBalance(){
   if(mode===0) return say('请在双图对比、拼图模式或延时视频中使用自动匀色');
@@ -186,23 +189,47 @@ function openBalance(){
           return bases.get(p);
         }
         const progress=()=>{
-          status.textContent='匀色 '+finished+' / '+targets.length+' · 并发上限 '+limit+' · 参数命中 '+stats.reused+' · 补取 '+stats.fetch;
+          status.textContent='匀色 '+finished+' / '+targets.length+' · 匹配并发上限 '+limit+' · 参数命中 '+stats.reused+' · 补取 '+stats.fetch;
         };
+        // Keep a bounded look-ahead. A cached pair never starts a mask request.
+        const prepared=new Map();
+        let ahead=0;
+        async function prepare(i){
+          const frame=frames[i],key=balancePairKey(reference,frame,histogram,policy);
+          const hit=key&&await cachedScl(key,[0,0,1,1],1).catch(()=>null);
+          signal.throwIfAborted();
+          if(hit?.data instanceof Float32Array&&hit.data.length===256)return {key,lut:hit.data};
+          const [base,target]=await Promise.allSettled([getBase(policy),balanceSample(i,policy,signal,stats)]);
+          if(base.status==='rejected')throw base.reason;
+          if(target.status==='rejected')throw target.reason;
+          return {key,target:target.value};
+        }
+        function fill(){
+          const depth=limit+(limit>1?Math.min(2,limit-1):0);
+          while(ahead<targets.length&&prepared.size<depth&&!signal.aborted){
+            const n=ahead++;
+            prepared.set(n,prepare(targets[n]).catch(error=>({error})));
+          }
+        }
         async function consume(){
           const lane=balanceLane(signal);
           try{
             while(cursor<targets.length && !signal.aborted){
               const n=cursor++,i=targets[n],frame=frames[i];
               try{
-                const key=balancePairKey(reference,frame,histogram,policy);
-                const hit=key&&await cachedScl(key,[0,0,1,1],1).catch(()=>null);
+                fill();
+                const ready=await prepared.get(n);
+                prepared.delete(n);
+                fill();
                 signal.throwIfAborted();
-                let lut=hit?.data;
+                if(ready.error)throw ready.error;
+                let {key,lut}=ready;
                 if(lut instanceof Float32Array&&lut.length===256)stats.reused++;
                 else{
                   const calculate=async p=>{
-                    const base=await getBase(p);
-                    const target=await balanceSample(i,p,signal,stats);
+                    const pair=await Promise.allSettled([getBase(p),p===policy?ready.target:balanceSample(i,p,signal,stats)]);
+                    for(const part of pair)if(part.status==='rejected')throw part.reason;
+                    const [base,target]=pair.map(part=>part.value);
                     const start=performance.now();
                     try{return await lane.match(base,target,histogram);}
                     finally{stats.compute+=performance.now()-start;}
@@ -253,12 +280,43 @@ function openBalance(){
   }
 }
 
-async function preciseMask(f,g,signal){
-  const hit=await localFrameMask(f,g,true);
-  signal.throwIfAborted();
-  if(hit)return hit;
-  const [plane]=await readBands(f,g,f.w,f.h,['scl'],signal,20);
+// Store only the unsigned SCL metadata needed for a later precise read.
+function maskIndexKey(f){
+  return JSON.stringify(['mask-index-v1',f.id,f.itemIds]);
+}
+async function rememberMaskIndex(f,items,signal){
+  if(!f.itemIds?.length)return;
+  try{
+    const sources=f.itemIds.map(id=>{
+      const it=items.find(t=>t.id===id),a=it.assets.scl;
+      const url=new URL(a.href);
+      if(url.search||url.hash||url.username||url.password)throw Error('不保存带凭据的地址');
+      const properties={},scl={href:a.href};
+      for(const key of ['proj:epsg','updated','s2:product_uri'])properties[key]=it.properties[key];
+      for(const key of ['file:size','file:checksum','raster:bands'])scl[key]=a[key];
+      return {id,land:!!it.land,properties,assets:{scl}};
+    });
+    const data=new TextEncoder().encode(JSON.stringify(sources));
+    await storeScl(maskIndexKey(f),[0,0,1,1],0,2,{data},signal);
+  }catch{/* The source catalogue remains available on a cache miss. */}
+}
+async function preciseMask(f,g,sample,signal){
+  const cached=f.itemIds?.length && await cachedScl(maskIndexKey(f),[0,0,1,1],1).catch(()=>null);
+  let plane;
+  if(cached){
+    try{
+      const sources=JSON.parse(new TextDecoder().decode(cached.data));
+      if(sources.length===f.itemIds.length&&sources.every((it,i)=>it.id===f.itemIds[i]))
+        [plane]=await readBands(f,g,sample.w,sample.h,['scl'],signal,20,sources);
+    }catch{signal.throwIfAborted();}
+  }
+  if(!plane){
+    signal.throwIfAborted();
+    const sources=await sourceItems(f,g,signal);
+    [plane]=await readBands(f,g,sample.w,sample.h,['scl'],signal,20,sources);
+    await rememberMaskIndex(f,sources,signal);
+  }
   const mask=new Uint8Array(plane);
-  await saveFrameMask(f,g,mask,true,signal);
+  await saveFrameMask(sample,g,mask,true,signal);
   return mask;
 }
