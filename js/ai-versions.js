@@ -59,7 +59,11 @@ const AI = (() => {
         const high=scale>1 && Math.max(img.clientWidth,img.clientHeight)*scale*(devicePixelRatio||1)>2048;
         img.dataset.detail=high?'1':'0';
         const src=high?img.dataset.full:img.dataset.small;
-        if(img.src!==src) img.src=src;
+        if(img.src!==src){
+          img.balanced?.remove();
+          img.style.opacity='';
+          img.src=src;
+        }
       }
     },160));
   }
@@ -126,7 +130,7 @@ const AI = (() => {
     const patches=layers(i).map(v=>{
       const [x,y,w,h]=v.box.map(n=>n*100+'%');
       const small=display(v);
-      return '<img decoding="async" data-ai-id="'+token(v)+'" data-small="'+small+'" data-full="'+url(v.blob)+'" alt="'+kind(v)+'" src="'+small+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
+      return '<img decoding="async" onload="balancePreview(this,'+i+')" data-ai-id="'+token(v)+'" data-small="'+small+'" data-full="'+url(v.blob)+'" alt="'+kind(v)+'" src="'+small+'" style="object-fit:fill;left:'+x+';top:'+y+';width:'+w+';height:'+h+'">';
     }).join('');
     return '<div class="aiLayer" '+(side?'id="left" style="clip-path:inset(0 '+(100-cut)+'% 0 0)"':'')+'>'+original+patches+'</div>';
   }
@@ -161,7 +165,10 @@ const AI = (() => {
       img.src=url(v.blob);
       await img.decode();
       const [l,t,r,b]=v.box;
-      ctx.drawImage(img,x+l*w,y+t*h,r*w,b*h);
+      const lut=balanceLut(i);
+      const layer=lut?await balancedCanvas(img,lut):img;
+      ctx.drawImage(layer,x+l*w,y+t*h,r*w,b*h);
+      if(lut)layer.width=0;
     }
   }
   let dialogSize=null;

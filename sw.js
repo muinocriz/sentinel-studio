@@ -1,7 +1,7 @@
 // Cache only this project's application files. Do not intercept imagery, tokens or maps.
 const root = self.registration.scope,
   prefix = "sentinel-studio:" + root,
-  cacheName = prefix + "0.93.0";
+  cacheName = prefix + "0.94.0";
 const paths = [
   "index.html",
   "models/landsat.json",
@@ -21,7 +21,7 @@ const paths = [
     "spectral",
     "pan",
     "hd", "hd-worker", "hd-raster", "hd-region",
-    "balance", "balance-worker",
+    "balance", "balance-worker", "balance-gpu",
     "tile-worker",
     "batch",
     "osm", "framing", "art",

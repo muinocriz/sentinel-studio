@@ -9,23 +9,47 @@ async function balancedCanvas(img,lut){
   canvas.width=img.naturalWidth||img.width;
   canvas.height=img.naturalHeight||img.height;
   const ctx=canvas.getContext('2d');
-  ctx.drawImage(img,0,0);
-  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),b=pixels.data;
-  for(let j=0;j<b.length;j+=4){
-    const delta=lut[balanceLight(b,j)];
-    for(let k=0;k<3;k++)b[j+k]+=delta;
+  const started=performance.now();
+  const record=balanceResults.get(mode);
+  const count=kind=>{
+    if(record){
+      record[kind]=(record[kind]||0)+1;
+      record.renderMs=(record.renderMs||0)+performance.now()-started;
+    }
+    return canvas;
+  };
+  if(navigator.gpu){
+    const task=balanceQueue.then(()=>balanceGPU(img,lut,canvas));
+    balanceQueue=task.catch(()=>{});
+    try{await task;return count('gpu');}catch{ctx.clearRect(0,0,canvas.width,canvas.height);}
   }
-  ctx.putImageData(pixels,0,0);
-  return canvas;
+  ctx.drawImage(img,0,0);
+  const rows=Math.max(1,Math.floor(1000000/canvas.width));
+  for(let y=0;y<canvas.height;y+=rows){
+    const pixels=ctx.getImageData(0,y,canvas.width,Math.min(rows,canvas.height-y)),b=pixels.data;
+    for(let j=0;j<b.length;j+=4){
+      const delta=lut[balanceLight(b,j)];
+      for(let k=0;k<3;k++)b[j+k]+=delta;
+    }
+    ctx.putImageData(pixels,0,y);
+    if(y+rows<canvas.height)await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  return count('cpu');
 }
 async function balancePreview(img,i){
-  const lut=balanceLut(i);
+  const lut=balanceLut(i),src=img.src;
   if(!lut||!img.isConnected)return;
   try{
     const canvas=await balancedCanvas(img,lut);
-    if(img.isConnected&&balanceLut(i)===lut){
+    if(img.isConnected&&img.src===src&&balanceLut(i)===lut){
       canvas.setAttribute('aria-label',img.alt);
-      img.replaceWith(canvas);
+      if(img.dataset.aiId!==undefined){
+        canvas.style.cssText=img.style.cssText;
+        img.balanced?.remove();
+        img.after(canvas);
+        img.balanced=canvas;
+        img.style.opacity='0';
+      }else img.replaceWith(canvas);
     }
   }catch(e){if(img.isConnected)say('匀色预览失败，显示原片 · '+e.message);}
 }
@@ -123,7 +147,7 @@ function balanceLane(signal){
 
 function balancePairKey(a,b,histogram,policy){
   if(!a.itemIds?.length||!b.itemIds?.length)return null;
-  return JSON.stringify(['lut-v1',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
+  return JSON.stringify(['lut-v1',policy,histogram,...[a,b].map(f=>[frameMaskKey(f,current.grid,false),f.key,f.cloudMode,f.panPixels,f.blob?.size,f.blob?.type])]);
 }
 function openBalance(){
   if(mode===0) return say('请在双图对比、拼图模式或延时视频中使用自动匀色');
@@ -136,7 +160,7 @@ function openBalance(){
     '<label>基准帧<select id="balanceRef">'+options+'</select></label>'+
     '<label>掩膜策略<select id="maskPolicy"><option value="auto">智能 · 本地优先，样本不足时补取</option><option value="precise">精准 · 缺失时联网</option><option value="quick">快速 · 仅本地掩膜</option><option value="rgb">本地 RGB · 不读取掩膜</option></select></label>'+
     '<small>智能依次尝试精准缓存、下载掩膜、RGB。云雪较多建议精准。快速与 RGB 不联网。</small>'+
-    (previous?'<p>'+previous.summary+'</p>':'')+
+    (previous?'<p>'+previous.summary+' · 渲染累计 '+Math.round(previous.renderMs||0)+' ms（GPU '+(previous.gpu||0)+' 次，CPU '+(previous.cpu||0)+' 次）</p>':'')+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
     '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。单通道最多修正 18 级。当前模式仅本次生效，分析参数可在本机复用。</p>'+

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.93.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.94.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.94.0 · WebGPU 延迟匀色与高清图层同步
+
+预览和作品合成按需应用同一亮度表，覆盖 AI 图层。实验性 WebGPU 失败或超预算时使用 CPU 条带处理，再次打开可查渲染累计时间和次数。
 
 ## 0.93.0 · 本地优先的并行匀色与延迟渲染
 
