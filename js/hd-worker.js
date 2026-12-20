@@ -1,8 +1,8 @@
 let inputSide=128,outputSide=512;
 let ort, session;
 const sentinel={
-  digest:'adedaacb492c79c6c0d94cbd50296ce9bd43e2a5314a9cda71a3d7ba8342367c',
-  file:'sen2sr-lite-rgbn-x4.onnx',size:3888225
+  digest:'6f7804362aeb35029689bf1376e838008d1e63cc65a0aa7b39c95c9abaee2bf7',
+  file:'sen2sr-lite-rgbn-x4.onnx',size:480493
 };
 async function landModel(key){
   const r=await fetch(new URL('../models/landsat.json',import.meta.url),{redirect:'error'});

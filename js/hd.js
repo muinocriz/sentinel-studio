@@ -75,7 +75,7 @@ function hd(profile){
     hash=null;
     loadedKey=null;
   }
-  const hint=auto?'按卫星自动选择 ×3 · 单个模型约 34 KiB':scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 3.71 MiB';
+  const hint=auto?'按卫星自动选择 ×3 · 单个模型约 34 KiB':scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 469 KiB';
   function resetSession(){
     release();
     $('ok').textContent='开始高清推理';

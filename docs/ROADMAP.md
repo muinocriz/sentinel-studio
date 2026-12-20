@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.106.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.107.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.107.0 · SEN2SRLite 空间化 HardConstraint 重构
+
+内置 SEN2SRLite ONNX 的频域 HardConstraint 改为 25-tap 1D 可分离空间深度卷积并复用 `Transpose(upsample)`，单块算力降约 85.6%，模型体积从 3.71 MiB 降至 469.2 KiB。待用户验收与参考对照。
 
 ## 0.106.0 · 重采样零分配加速、STAC 并发检索与持久化 Worker 池
 

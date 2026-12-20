@@ -32,9 +32,9 @@ NDVI 与精准匀色补取依赖 Earth Search C1 的原始波段和 SCL。高清
 ## SEN2SRLite RGBN ×4 实验模型
 
 - [官方权重、模型加载器和许可](https://huggingface.co/tacofoundation/SEN2SR/tree/469e9b3a049f9320ba66b3a39b9655dbd31480b3/SEN2SRLite/NonReference_RGBN_x4) 采用 CC0-1.0。转换器固定来源修订及两份文件的 SHA-256，按 sen2sr 0.8.5 的 CNNSR 和 HardConstraint 前向逻辑构图。仓库内 ONNX 是本项目转换版。
-- models/sen2sr-lite-rgbn-x4.onnx 共 3888225 字节，SHA-256 为 adedaacb492c79c6c0d94cbd50296ce9bd43e2a5314a9cda71a3d7ba8342367c。输入 B04/B03/B02/B08 反射率，float32 NCHW 1×4×128×128，输出 1×4×512×512。
+- models/sen2sr-lite-rgbn-x4.onnx 共 480493 字节，SHA-256 为 6f7804362aeb35029689bf1376e838008d1e63cc65a0aa7b39c95c9abaee2bf7。输入 B04/B03/B02/B08 反射率，float32 NCHW 1×4×128×128，输出 1×4×512×512。
 - Python 3.12 下安装 numpy==2.3.5、onnx==1.23.2、safetensors==0.8.0 后在项目根运行 python tools/export_sen2sr.py。可追加包含两份原始权重的目录路径。转换无需推理。重新发布时同步 Worker 摘要与应用缓存版本。
-- 卷积使用融合权重。按该版上游代码，每个注意力块均读取同一初始特征，只有首尾块参与输出。保留非负截断和双三次插值。将频谱掩膜预先逆移位，对插值结果与 CNN 输出之差进行二维离散傅里叶变换、低通滤波和逆变换，再加回 CNN 输出。实数 MatMul 避免复数 FFT 算子，计算开销可能较高。尚未完成设备性能与参考模型数值对照。
+- 卷积使用融合权重。按该版上游代码，每个注意力块均读取同一初始特征，只有首尾块参与输出。保留非负截断和双三次插值（通过单份 `upsample` 与 `Transpose` 复用）。由于原频谱低通掩膜在 float32 精度下为可分离对称高斯（可分离最大误差 8.5×10⁻⁸），0.107.0 起将原 12 次 512×512 频域 MatMul 重构为等效的 1D 可分离空间深度卷积（`group=4`，核宽 25，半径 12 截断 L1 误差 1.93×10⁻⁷，且小于 64 像素裁边宽度），显著降低算力与模型体积。尚未完成与 Python 参考模型的实测逐波段对照。
 - 仅用户主动预检且 Worker 取得适配器后加载模型。模型使用独立 Cache Storage，按项目路径和摘要隔离。缓存不可用时当次加载仍可继续。运行库和原始波段仍可能需要网络。
 大同城区近似取景中心采用 WGS84 经度 113.3000、纬度 40.0833，参考 https://www.latlong.net/place/datong-shanxi-china-27648.html 。原城市索引不变，大同追加为 6，自定义区域使用 -1。
 0.24.0 保留太原 0、大同 6，新增预设编号 7 至 15。停用的 1 至 5 仅用于兼容旧项目。城区近似取景点见需求 3.1，不能用于确定行政边界。

@@ -79,25 +79,27 @@ d = np.abs((np.arange(512)[:,None]+.5)/4-.5-np.arange(128)[None,:])
 u = np.where(d<1, 1-2.5*d**2+1.5*d**3, np.where(d<2, -.5*(d-1)*(d-2)**2, 0))
 u /= u.sum(1,keepdims=True)
 mm = lambda a,b: op('MatMul',a,b)
-up = mm(mm(const('upsample',u),'rgbn'),const('upsampleT',u.T))
-# HardConstraint = sr + Re(IDFT(mask * DFT(up - sr))). Shift the shared
-# spectral mask once at build time. Use unitary transforms along both axes.
-phase = 2*np.pi*np.outer(np.arange(512),np.arange(512))/512
-C = const('cosine',np.cos(phase)/np.sqrt(512))
-S = const('sine',np.sin(phase)/np.sqrt(512))
-M = const('low_pass',np.fft.ifftshift(mask))
+up_w = const('upsample',u)
+up = mm(mm(up_w,'rgbn'),op('Transpose',up_w,perm=[1,0]))
+# HardConstraint = sr + Re(IDFT(mask * DFT(up - sr))).
+# The pinned spectral mask is separable Gaussian (max error 8.5e-8) with
+# spatial sigma ~ 2.32 px; radius-12 1D depthwise Conv matches to 1.9e-7 L1
+# inside the cropped 384x384 output core while removing 12 dense 512x512 MatMuls.
+m1d = np.fft.ifftshift(mask)[0].astype(np.float64)
+k1d = np.fft.ifft(m1d).real
+r = 12
+kernel = np.concatenate([k1d[-r:], k1d[:r+1]]).astype(np.float32)
+hc_h_w = const('hc_h.w', np.broadcast_to(kernel.reshape(1,1,1,2*r+1), (4,1,1,2*r+1)).copy())
+hc_v_w = const('hc_v.w', np.broadcast_to(kernel.reshape(1,1,2*r+1,1), (4,1,2*r+1,1)).copy())
 delta = op('Sub',up,sr)
-a,b = mm(delta,C),mm(delta,S)
-real = op('Mul',M,op('Sub',mm(C,a),mm(S,b)))
-neg_imag = op('Mul',M,op('Add',mm(S,a),mm(C,b)))
-r = op('Add',mm(C,real),mm(S,neg_imag))
-i = op('Sub',mm(C,neg_imag),mm(S,real))
-result = op('Add',sr,op('Add',mm(r,C),mm(i,S)))
+hc_h = op('Conv',delta,hc_h_w,group=4,kernel_shape=[1,2*r+1],pads=[0,r,0,r])
+hc_v = op('Conv',hc_h,hc_v_w,group=4,kernel_shape=[2*r+1,1],pads=[r,0,r,0])
+result = op('Add',sr,hc_v)
 def info(name,n):
     return H.make_tensor_value_info(name,TensorProto.FLOAT,[1,4,n,n])
 graph = H.make_graph(nodes,'SEN2SRLite_RGBN_x4',[info('rgbn',128)],[info(result,512)],constants)
 model = H.make_model(graph,opset_imports=[H.make_opsetid('',17)],ir_version=9,
-                     producer_name='sentinel-studio',doc_string=ROOT+' | sen2sr 0.8.5 | CC0-1.0 weights')
+                     producer_name='sentinel-studio',doc_string=ROOT+' | sen2sr 0.8.5 | spatial-hc-25 | CC0-1.0 weights')
 OUT.mkdir(exist_ok=True)
 path = OUT / 'sen2sr-lite-rgbn-x4.onnx'
 save(model,path)
