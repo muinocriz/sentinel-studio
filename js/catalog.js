@@ -99,7 +99,7 @@ function area() {
     .toISOString().slice(0, 10);
   modal(
     "查询历史影像",
-    `<div class="row"><label>数据源<select id="sensor"><option value="s2">Sentinel-2 · 10 m</option><option value="land">Landsat 4/5/7/8/9· 30 m</option></select></label><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月最低图幅云量</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">免登录查询 AWS 公开目录。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
+    `<div class="row"><label>城市中心<select id="city"><option value="-1">自定义区域</option>${Object.entries(places).map(([i, p]) => '<option value="' + i + '">' + p[0] + "</option>").join("")}</select></label><label>取景方式<select id="method"><option>中心点＋距离</option><option>左上角＋距离</option><option>左上角＋右下角</option></select></label></div><div id="xy"></div><div class="note" id="dims"></div><details id="mapFields" ontoggle="mapToggle()"><summary style="cursor:pointer;margin:10px 0">地图预览与框选 · OpenStreetMap</summary></details><div class="row"><label>起始日期<input type="date" id="from" value="${queryDate(30)}"></label><label>结束日期<input type="date" id="to" value="${queryDate(0)}"></label><label>图幅云量上限 %<input type="number" id="cloud" min="0" max="100" value="${draft.cloud}"></label></div><div class="row"><select id="sampling"><option>全部过境</option><option>每月优选（云量相近时优先 Sentinel-2）</option></select><a href="https://browser.dataspace.copernicus.eu/" target="_blank" rel="noopener">CDSE 官网登录 ↗</a></div><details id="cdsePanel"><summary>CDSE 授权下载（仅 Sentinel-2）</summary></details><details><summary style="cursor:pointer;margin:10px 0">月份与最小时间间隔</summary><div class="row"><label>月份（逗号分隔，空为全年）<input id="months" placeholder="5,6,7,8,9"></label><label>最小间隔（天）<input id="interval" type="number" min="0" value="0"></label></div></details><p id="note">自动联合检索 Sentinel-2 与 Landsat。按北京时间，结果云量取相交图幅最大值。</p><div id="hits"></div><div id="batch"></div>`,
     "查询目录",
     search,
   );
@@ -123,7 +123,7 @@ function area() {
   },{once:true});
   $("dlg").classList.add("wide");
   setupCDSE();
-  $("sensor").value=draft.sensor==="land"?"land":"s2";
+
   $("city").value = areaPreset(draft);
   $("method").selectedIndex = draft.method;
   $("city").onchange = () => {
@@ -178,15 +178,13 @@ function invalidate() {
   searchAbort?.abort();
   $("hits").innerHTML = $("batch").innerHTML = "";
   $("ok").disabled = false;
-  const land=$("sensor").value==="land";
-  $("cdsePanel").hidden=land;
-  $("sampling").nextElementSibling.hidden=land;
-  $("note").textContent=land?"Microsoft Planetary Computer · 1982 年起，早期覆盖不连续，L7 条带缺口可能无法通过覆盖检查。":"AWS · Sentinel-2 公开目录";
+
+  $("note").textContent="自动检索 Sentinel-2 与 Landsat · 北京时间 · 早期影像可能不连续";
   try {
     const g = currentGrid();
     mapRefresh(g);
     $("dims").textContent =
-      "预计原生尺寸 " + Math.round(g.w/(land?30:10)) + " × " + Math.round(g.h/(land?30:10)) + " px · EPSG:" + g.epsg;
+      [10,30].map(m=>(m===10?"Sentinel-2":"Landsat")+" "+Math.round(g.w/m)+" × "+Math.round(g.h/m)+" px").join(" · ")+" · EPSG:"+g.epsg;
   } catch (e) {
     $("dims").textContent = e.message;
   }
@@ -318,10 +316,10 @@ async function search() {
       end = Date.parse(to + "T23:59:59+08:00");
     if (!(first <= end && cloud >= 0 && cloud <= 100))
       throw Error("日期或云量无效");
-    const sensor=$("sensor").value;
-    const catalog=sensor==="land"?landsatCatalog:endpoint;
+
+
     draft = {
-      sensor,
+      sensor:"auto",
       city: +$("city").value,
       method: $("method").selectedIndex,
       values: [...$("xy").querySelectorAll("input")].map(
@@ -336,42 +334,82 @@ async function search() {
       monthly: $("sampling").selectedIndex === 1,
     };
     $("ok").disabled = true;
-    let all = [];
     $("note").after(stop);
-    scan: for (let start = first; start <= end;) {
-      const last = Math.min(end, start + 90 * 86400000 - 1);
-      let next =
-        catalog +
-        "?" +
-        new URLSearchParams({
-          bbox: g.bbox.join(","),
-          datetime:
-            new Date(start).toISOString() + "/" + new Date(last).toISOString(),
-          limit: 100,
-        });
-      const seen = new Set();
-      while (next) {
-        if (seen.has(next) || new URL(next).origin !== new URL(catalog).origin)
-          throw Error("分页链接异常");
-        seen.add(next);
-        $("note").textContent =
-          "检索中 · 已读取 " + all.length + " 个图幅，关闭将放弃结果";
-        let data;
-        try { data=await catalogPage(next,pages.signal); }
-        catch(error){
-          if(!pages.signal.aborted) throw error;
-        }
-        if(pages.signal.aborted) break scan;
-        all.push(...data.features);
-        stop.disabled=!all.length;
-        next = data.links?.find((l) => l.rel === "next")?.href;
+    const sources=[
+      {name:"Sentinel-2",url:endpoint,year:2015,rows:group,items:[]},
+      {name:"Landsat",url:landsatCatalog,year:1982,rows:landRows,items:[]}
+    ];
+    const offset=8*3600000, windows=[];
+    for(let start=first;start<=end;){
+      const local=new Date(start+offset), month=local.getUTCMonth()+1;
+      local.setUTCDate(1);
+      local.setUTCMonth(month);
+      const next=local.getTime()-offset;
+      if(start>=Date.parse("1982-01-01T00:00:00+08:00") &&
+          (!months.length || months.includes(month))){
+        const label=new Date(start+offset).toISOString().slice(0,7);
+        windows.push({start,last:Math.min(end,next-1),label});
       }
-      start = last + 1;
+      start=next;
     }
-    if (ctrl.signal.aborted) return;
-    const grouped=sensor==="land"?landRows(all):group(all);
-    if(sensor==="land"&&all.length&&!grouped.length)
-      throw Error("目录有记录，但未找到兼容的四波段与 QA_PIXEL 资产，请检查数据源");
+    if(!windows.length) throw Error("无可检索月份，请检查月份与日期范围（1982 年起）");
+    let completed=0,count=0,currentMonth="";
+    for(const {start,last,label} of windows){
+      currentMonth=label;
+      const available=sources.filter(s=>+label.slice(0,4)>=s.year);
+      const running=available.filter(s=>!s.error);
+      if(!running.length) {
+        if(sources.some(s=>!s.error && s.year<=+to.slice(0,4))) continue;
+        break;
+      }
+      function progress(){
+        if(pages.signal.aborted) return;
+        $("note").textContent="正在查 "+label+" · 已完整查完 "+completed+"/"+windows.length+
+          " 个所选月份 · 已读取 "+count+" 个图幅 · "+available.map(s=>s.name+" "+s.state).join(" / ")+
+          " · 关闭将放弃结果";
+      }
+      running.forEach(s=>s.state="查询中");
+      progress();
+      await Promise.all(running.map(async s=>{
+        try{
+          let next=s.url+"?"+new URLSearchParams({bbox:g.bbox.join(","),
+            datetime:new Date(start).toISOString()+"/"+new Date(last).toISOString(),limit:100});
+          const seen=new Set();
+          while(next){
+            if(seen.has(next)||new URL(next).origin!==new URL(s.url).origin) throw Error("分页链接异常");
+            seen.add(next);
+            const data=await catalogPage(next,pages.signal);
+            if(pages.signal.aborted) return;
+            s.items.push(...data.features);
+            count+=data.features.length;
+            stop.disabled=!count;
+            next=data.links?.find(l=>l.rel==="next")?.href;
+            s.state=next?"第 "+seen.size+" 页已读":"完成";
+            progress();
+          }
+        }catch(error){
+          if(pages.signal.aborted) return;
+          s.error=label+" 起中断（"+error.message+"）";
+          s.state="已中断";
+          progress();
+        }
+      }));
+      if(pages.signal.aborted) break;
+      if(!available.some(s=>s.error)) completed++;
+    }
+    if(ctrl.signal.aborted) return;
+    const warnings=[], grouped=[];
+    for(const s of sources){
+      if(s.error) warnings.push(s.name+" "+s.error);
+      try{
+        const rows=s.rows(s.items);
+        if(s.items.length && !rows.length) warnings.push(s.name+" 无兼容图幅");
+        for(const row of rows) grouped.push(row);
+      }catch(error){warnings.push(s.name+" 分组失败（"+error.message+"）");}
+    }
+    // A small cloud-cover penalty breaks near ties without relaxing the cloud limit.
+    const score=r=>r.cloud+(isLand(r)?3:0);
+    const rank=(a,b)=>score(a)-score(b)||Number(isLand(a))-Number(isLand(b))||a.date.localeCompare(b.date);
     results = grouped.filter(
       (r) =>
         r.cloud <= cloud &&
@@ -381,13 +419,13 @@ async function search() {
       let best = new Map();
       for (let r of results) {
         let key = r.date.slice(0, 7);
-        if (!best.has(key) || r.cloud < best.get(key).cloud) best.set(key, r);
+        if (!best.has(key) || rank(r,best.get(key))<0) best.set(key, r);
       }
       results = [...best.values()];
     }
     if (interval) {
       const selected = [];
-      for (const r of results.sort((a, b) => a.cloud - b.cloud))
+      for (const r of results.sort(rank))
         if (
           selected.every(
             (j) =>
@@ -396,10 +434,13 @@ async function search() {
           )
         )
           selected.push(r);
-      results = selected.sort((a, b) => a.date.localeCompare(b.date));
+      results = selected;
     }
+    results.sort((a,b)=>a.date.localeCompare(b.date)||rank(a,b));
     $("note").textContent =
-      (pages.signal.aborted ? "已提前结束 · 仅筛选已读取的 "+all.length+" 个图幅，日期范围可能不完整 · " : "") +
+      (pages.signal.aborted?"已在 "+currentMonth+" 提前结束，当月可能不完整 · ":"")+
+      "已完整查完 "+completed+"/"+windows.length+" 个月 · "+count+" 个图幅 · "+
+      (warnings.length?"结果不完整："+warnings.join("，")+"，可重新查询 · ":"")+
       (results.length ? "勾选后取图 · " : "无匹配结果，请调整条件重新查询 · ") +
       results.length + " 组过境 · 图幅最大云量，区域覆盖待取图确认";
     for (const [i, r] of results.entries()) {
@@ -408,7 +449,7 @@ async function search() {
       label.append(
         r.date +
           " · " +
-          satelliteLabel(r) +
+          satelliteLabel(r) + (isLand(r)?" · 30 m":" · 10 m") +
           " · " +
           r.tiles.length +
           " 幅 · " +

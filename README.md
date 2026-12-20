@@ -1,6 +1,6 @@
 # Sentinel Studio · 哨兵二号影像工坊
 
-**v0.80.1** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.81.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
 
@@ -16,7 +16,7 @@
 
 1. 首屏有三张太原历史样片。点「双图对比」拖动分隔线，或选「延时视频」→「导出作品」。
 2. 点「查询历史影像」，设置范围和日期。展开地图可点两个角，或直接输入坐标。联网加载 OpenStreetMap 底图为可选操作。
-3. 选择 Sentinel-2（AWS）或 Landsat（Microsoft Planetary Computer）查询公开目录，勾选过境，选目标宽度再取图。先从一个月、少量日期开始。完成后点「打开成功帧」。面积较大时按 2160 px 限制预览高度，不放大低分辨率来源。
+3. 自动联合查询 Sentinel-2（AWS）和 Landsat（Microsoft Planetary Computer）公开目录，勾选过境，选目标宽度再取图。先从一个月、少量日期开始。完成后点「打开成功帧」。面积较大时按 2160 px 限制预览高度，不放大低分辨率来源。
 4. 在「批量复核」按区域云量和云影筛选。确认后才应用，回收站只隐藏，不释放文件空间。按 D 切换排除，Delete 移入回收站，Ctrl+Z 撤销最近选片，空格收藏。
 5. 「项目」可以打开最近记录，导入含日期的本地 JPG、PNG、RGB TIFF 或完整项目包。支持文件名 YYYYMMDD、YYYY-MM-DD。浏览器按站点保存，清理站点或换机之前先导出 .s2proj.zip。单包当前限制 256 MiB 素材。
 6. 首次联网完成应用缓存后可离线重开、浏览已存项目和导出。新影像、在线底图和目录仍需要网络。首次在新电脑打开需联网加载应用。
