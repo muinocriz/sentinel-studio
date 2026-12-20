@@ -77,7 +77,7 @@ function hdBudget(roi){
   const buffers=(w+32)*(Math.min(h,384)+32)*16+w*h*4+width*Math.min(height,384)*4;
   return {w,h,width,height,blocks,raw,buffers};
 }
-async function inferHD(f,roi,run,signal,status){
+async function inferHD(f,roi,run,signal,status,detail){
   const {w,h,width,height}=hdBudget(roi);
   if(width>HD_LIMIT||height>HD_LIMIT||width<4||height<4)
     throw Error('输出尺寸超出支持范围');
@@ -102,14 +102,14 @@ async function inferHD(f,roi,run,signal,status){
     }catch(error){
       throw Error('无法创建或读写高清工作画布，请缩小范围。'+error.message,{cause:error});
     }
-    const {blob,previews}=await renderHDStripes(f,roi,run,signal,status,original,tile,strip);
+    const {blob,previews}=await renderHDStripes(f,roi,run,signal,status,original,tile,strip,detail);
     surfaces.shift(); // Caller releases the native canvas after saving.
     return {blob,previews,native:original.canvas};
   }finally{
     for(const canvas of surfaces) canvas.width=0;
   }
 }
-async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
+async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detail){
   const {w,h,width,height,blocks}=hdBudget(roi);
   const {step,scale}=roi, blockSize=128*scale, margin=16*scale;
   const sources=await sourceItems(f,current.grid,signal);
@@ -129,12 +129,25 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
   try{
     const previews={};
     const stride=w+32;
-    let done=0,valid=0;
+    let done=0,valid=0,fused=0;
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
       const bands=await readBands(f,{...roi,l:roi.l-16*step,t:roi.t+(16-sy)*step,w:(w+32)*step,h:(rows+32)*step},
         stride,rows+32,['red','green','blue','nir'],signal,step,sources);
+      if(detail){
+        // Apply the same gain to overlapping context rows to prevent stripe seams.
+        for(let j=0;j<rows+32;j++){
+          const y=sy+j-16;
+          if(y<0||y>=detail.height)continue;
+          for(let x=0;x<detail.width;x++){
+            const value=detail.gains[y*detail.width+x],i=j*stride+x+16;
+            if(!value||!Number.isFinite(bands[0][i]))continue;
+            for(let c=0;c<3;c++)bands[c][i]*=value/128;
+            fused++;
+          }
+        }
+      }
       const image=original.createImageData(w,rows);
       for(let y=0;y<rows;y++) for(let x=0;x<w;x++){
         const i=(y+16)*stride+x+16,p=4*(y*w+x);
@@ -178,6 +191,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip){
         }
       }
     }
+    if(detail&&!fused)throw Error('B8 与有效彩色像素无重叠');
     if(!valid) throw Error('范围内没有有效像元');
     signal.throwIfAborted();
     const blob=writer.finish();

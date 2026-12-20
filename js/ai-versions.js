@@ -97,7 +97,7 @@ const AI = (() => {
       return false;
     }
   }
-  function kind(v){return (v.full?'AI 整帧':'AI 局部')+(v.roi.step===30?' ×'+v.roi.scale+' 实验':'');}
+  function kind(v){return (v.full?'AI 整帧':'AI 局部')+(v.roi.step===15?' B8 ×3 实验':v.roi.step===30?' ×'+v.roi.scale+' 实验':'');}
   function layers(i){
     const group=state.get(frames[i]);
     if(!group || group.selected==='original') return [];
@@ -264,7 +264,7 @@ const AI = (() => {
     ai.dataset.aiId=token(v);
     ai.dataset.full=url(v.blob);
     ai.src=ai.dataset.small=display(v); native.src=url(v.native);
-    ai.alt=kind(v);native.alt='原生 '+(v.roi.step||10)+' m';
+    ai.alt=kind(v);native.alt=(v.roi.step===15?'全色融合 ':'原生 ')+(v.roi.step||10)+' m';
     ai.style.width='100%';
     wrap.style.cssText='position:relative;line-height:0;margin-top:10px';
     native.style.cssText='width:100%;height:100%;position:absolute;inset:0;image-rendering:pixelated';
@@ -282,7 +282,7 @@ const AI = (() => {
       save.title=receipt;
     };
     const info=document.createElement('p');
-    info.textContent='左原片 · 右 '+kind(v)+' · '+pixels(v.roi)+' px · 模型 '+v.hash.slice(0,12);
+    info.textContent=(v.roi.step===15?'左全色融合 · 右 ':'左原片 · 右 ')+kind(v)+' · '+pixels(v.roi)+' px · 模型 '+v.hash.slice(0,12);
     out.replaceChildren(wrap,slide,info,save);
     if(out.id==='aiCompare') enableCompare(v,wrap,ai,native);
   }
@@ -342,14 +342,14 @@ const AI = (() => {
     options();
   }
   function pixels(r){ const pitch=(r.step||10)/(r.scale||4); return Math.round(r.w/pitch)+' × '+Math.round(r.h/pitch); }
-  function key(roi,hash){return [hash,roi.l,roi.t,roi.w,roi.h].join(':');}
+  function key(roi,hash){return [hash+(roi.step===15?'-pan15':''),roi.l,roi.t,roi.w,roi.h].join(':');}
   async function find(f,roi,hash,allowCover=false){
     await ready;
     await ensureRead(state.get(f));
     const items=state.get(f)?.items;
     const exact=items?.find(v=>v.id===key(roi,hash));
     if(exact || !allowCover) return exact;
-    return items?.find(({hash:model,roi:r})=>model===hash &&
+    return items?.find(({hash:model,roi:r})=>model===hash && (r.step||10)===(roi.step||10) &&
       r.l<=roi.l && r.t>=roi.t && r.l+r.w>=roi.l+roi.w && r.t-r.h<=roi.t-roi.h);
   }
   async function selectResult(f,v,out,status){

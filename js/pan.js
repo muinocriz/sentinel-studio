@@ -26,7 +26,7 @@ async function archivePan(id,g,signal){
   }},{blockSize:262144,cacheSize:32},signal);
   try{return await panReader(null,g,signal,tif);}catch(e){throw failure||e;}
 }
-async function panDetail(frame,g,parent){
+async function panDetail(frame,g,parent,localFiles=[]){
   const width=Math.round(g.w/15),height=Math.round(g.h/15);
   if(!panEligible(frame)||!width||!height)return {};
   if(Math.max(width,height)>2500)return {reason:'B8 单边超过 2500 像素'};
@@ -38,7 +38,16 @@ async function panDetail(frame,g,parent){
   try{
     const ids=frame.itemIds||frame.tiles.map(t=>t.id);
     const readers=[],issues=[];
-    if(/^L[89]/.test(frame.id)&&window.cdsePanReady?.()){
+    if(localFiles.length){
+      const scenes=ids.map(id=>id.split('_')).map(p=>[p[0],p[2],p[3]].join('_'));
+      for(const file of localFiles){
+        const m=/^(L[CE]0[789])_L1(?:TP|GT|GS)_(\d{6})_(\d{8})_\d{8}_02_(?:T1|T2|RT)_B8\.TIFF?$/i.exec(file.name);
+        if(!m||!scenes.includes(m.slice(1).join('_').toUpperCase()))continue;
+        const read=await panReader(file,g,signal);
+        if(read)readers.push(read);
+      }
+      if(!readers.length)return {reason:'所选 B8 与场景或范围不匹配'};
+    }else if(/^L[89]/.test(frame.id)&&window.cdsePanReady?.()){
       try{
         const tif=await cdsePan(ids,g,width,height,signal);
         const im=await tif.getImage();

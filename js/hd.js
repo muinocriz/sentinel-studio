@@ -11,7 +11,9 @@ function hd(profile){
     const mixed=available.some(f=>!isLand(f));
     modal('选择高清模型',
       '<label>本次处理的数据源和倍率<select id="sourceModel">'+
+      (available.some(f=>panEligible(f)&&f.panPixels)?'<option value="pan">L7–9 · B8 融合后 ×3（5 m 输出网格，实验）</option>':'')+
       (available.some(landModelKey)?'<option value="auto">Landsat · 内置轻量 ×3 · 10 m 网格（实验）</option>':'')+
+      (available.some(panEligible)&&!available.some(f=>panEligible(f)&&f.panPixels)?'<option value="pan">L7–9 · B8 融合后 ×3（5 m 输出网格，实验）</option>':'')+
       '<option value="local">Landsat · 本地 RGBN ×3 · 10 m 网格</option>'+
       '<option value="experimental">Landsat · SEN2SRLite ×4 · 7.5 m 网格（跨传感器实验）</option>'+
       (mixed?'<option value="s2">Sentinel-2 · ×4 · 2.5 m 网格</option>':'')+
@@ -21,10 +23,11 @@ function hd(profile){
       '下一步 · 选区',()=>hd($('sourceModel').value));
     return;
   }
-  const auto=profile==='auto';
+  const pan=profile==='pan';
+  const auto=profile==='auto'||pan;
   const land=auto||profile==='local'||profile==='experimental';
-  const scale=(auto||profile==='local')?3:4,step=land?30:10;
-  const targets=available.filter(item=>isLand(item)===land&&(!auto||landModelKey(item)));
+  const scale=(auto||profile==='local')?3:4,step=pan?15:land?30:10;
+  const targets=available.filter(item=>(!pan||panEligible(item))&&isLand(item)===land&&(!auto||landModelKey(item)));
   const f=targets[0], g=current?.grid;
   if(!indices.length) return say('请先选好要处理的影像');
   if(!f) return say('所选影像暂不支持高清');
@@ -78,11 +81,13 @@ function hd(profile){
   }
   processingDialog('一键高清 · '+(batch?modes[mode]+' · '+targets.length+' 张（单张估算）':f.date),
     '<fieldset id="hdOptions">'+hdRegionForm+
+    (pan?'<p>优先在线获取 B8（已授权的 CDSE 可能消耗额度），也可指定本地同景 B8。单边上限 37.5 km。仅 RGB 注入可用细节，缺口保留重采样值。内置模型未针对融合输入训练，5 m 为输出间距。</p><label>本地 Collection 2 B8.TIF（可选，多选）<input type="file" multiple id="hdPanFiles" accept=".tif,.tiff"></label>':'')+
     '<div id="hdGeo" aria-live="polite"></div><details ' + (auto?"hidden":scale===3?"open":"") + '><summary>本地 ONNX · ×'+scale+'</summary>'+
     '<label>选择可信的 RGBN 反射率模型（1×4×128×128 → 1×4×'+(128*scale)+'×'+(128*scale)+'）<input type="file" id="hdModel" accept=".onnx"></label></details></fieldset>'+
     '<p id="hdPlan"></p><b id="hdCache">'+hint+'</b><br><small>点击开始后自动预检、补取四波段并推理。关闭可取消。运行库由 jsDelivr 提供。尚未验证模型等价性。</small>',
     async(signal,status,out)=>{
       const file=$('hdModel').files[0], roi=area();
+      if(pan&&Math.max(roi.w,roi.h)>37500)throw Error('B8 融合请缩小至单边 37.5 km 以内');
       if(!auto&&scale===3&&!file) throw Error("请先选择本地四波段 ×3 ONNX 模型");
       if(file && file.size>256*1024**2) throw Error('请选择不超过 256 MiB 的 ONNX');
       const controls=$('hdOptions');
@@ -128,7 +133,13 @@ function hd(profile){
       }
       try{
         async function generate(frame,progress,output){
-          const {blob,native,previews}=await inferHD(frame,roi,run,signal,progress);
+          let detail;
+          if(pan){
+            progress.textContent='匹配同日全色波段…';
+            detail=await panDetail(frame,roi,signal,[...$('hdPanFiles').files]);
+            if(!detail.gains)throw Error((detail.reason||'没有 B8')+'，可改用本地 B8 或常规 ×3');
+          }
+          const {blob,native,previews}=await inferHD(frame,roi,run,signal,progress,detail);
           try{
             signal.throwIfAborted();
             progress.textContent='正在保存 AI 版本…';
@@ -150,7 +161,7 @@ function hd(profile){
             progress.textContent='检查已有版本…';
             try{
               await ensureModel(frame);
-              const prior=await AI.find(frame,roi,hash,true);
+              const prior=pan&&$("hdPanFiles").files.length?null:await AI.find(frame,roi,hash,true);
               signal.throwIfAborted();
               let saved;
               if(prior){
@@ -183,7 +194,7 @@ function hd(profile){
           return {warning,repeat:retry?'重试失败及未处理项':'继续超清',summary:(warning?'请核对结果':'批量超清完成')+' · '+status.textContent};
         }
         await ensureModel(f);
-        const prior=await AI.find(f,roi,hash);
+        const prior=pan&&$("hdPanFiles").files.length?null:await AI.find(f,roi,hash);
         signal.throwIfAborted();
         const saved=prior ? await AI.selectResult(f,prior,out,status) : await generate(f,status,out);
         return {warning:!saved};
@@ -198,5 +209,6 @@ function hd(profile){
     $('processingStatus').textContent='';
     $('derived').replaceChildren();
   };
+  if(pan)$('hdPanFiles').onchange=$('hdModel').onchange;
   if(!navigator.gpu||!isSecureContext) $('processingStatus').textContent='当前环境不支持安全上下文 WebGPU';
 }
