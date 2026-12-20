@@ -140,7 +140,13 @@ function editGrid(action,value,refresh=true){
     }
   }
   state.pos=Math.min(state.pos,collageGrid().n-1);
-  if(refresh) draw();
+  if(refresh){
+    if(action==="focus" && mode===2){
+      const btns=document.querySelectorAll(".quarters button");
+      btns.forEach((b,idx)=>b.setAttribute("aria-pressed",String(idx===state.pos)));
+      $("info").innerHTML='<div class="gap">'+collagePanel()+"</div>";
+    }else draw();
+  }
 }
 function collagePanel(){
   const c=collage(), {pos,undo}=collageHistory.get(c), {n}=collageGrid(), list=collageIndices();

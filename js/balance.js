@@ -1,14 +1,25 @@
 // Keep display edits independent of the original project frames.
 const balanceResults=new Map();
+const balancePreviewCache=new Map();
+const balanceLutIds=new WeakMap();
+let balanceLutSerial=0;
+function balanceLutId(lut){
+  let id=balanceLutIds.get(lut);
+  if(!id){id=++balanceLutSerial;balanceLutIds.set(lut,id);}
+  return id;
+}
+function clearBalancePreviewCache(){
+  for(const c of balancePreviewCache.values()) c.width=0;
+  balancePreviewCache.clear();
+}
 function balanceLut(i){
   const result=balanceResults.get(mode);
   return result?.enabled && result.images.get(frames[i]);
 }
-async function balancedCanvas(img,lut){
+async function balancedCanvas(img,lut,active=()=>true){
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
   const canvas=document.createElement('canvas');
-  canvas.width=img.naturalWidth||img.width;
-  canvas.height=img.naturalHeight||img.height;
-  const ctx=canvas.getContext('2d');
+  canvas.width=w;canvas.height=h;
   const started=performance.now();
   const record=balanceResults.get(mode);
   const count=kind=>{
@@ -19,29 +30,76 @@ async function balancedCanvas(img,lut){
     return canvas;
   };
   if(navigator.gpu){
-    const task=balanceQueue.then(()=>balanceGPU(img,lut,canvas));
+    const task=balanceQueue.then(()=>{
+      if(!active()) return false;
+      return balanceGPU(img,lut,canvas).then(()=>true);
+    });
     balanceQueue=task.catch(()=>{});
-    try{await task;return count('gpu');}catch{ctx.clearRect(0,0,canvas.width,canvas.height);}
-  }
-  ctx.drawImage(img,0,0);
-  const rows=Math.max(1,Math.floor(1000000/canvas.width));
-  for(let y=0;y<canvas.height;y+=rows){
-    const pixels=ctx.getImageData(0,y,canvas.width,Math.min(rows,canvas.height-y)),b=pixels.data;
-    for(let j=0;j<b.length;j+=4){
-      const delta=lut[balanceLight(b,j)];
-      for(let k=0;k<3;k++)b[j+k]+=delta;
+    try{
+      const ran=await task;
+      if(!ran){canvas.width=0;return null;}
+      return count('gpu');
+    }catch{
+      if(!active()){canvas.width=0;return null;}
+      canvas.getContext('2d').clearRect(0,0,w,h);
     }
-    ctx.putImageData(pixels,0,y);
-    if(y+rows<canvas.height)await new Promise(resolve=>setTimeout(resolve,0));
   }
+  const work=document.createElement('canvas');
+  work.width=w;work.height=h;
+  try{
+    const wctx=work.getContext('2d',{willReadFrequently:true});
+    wctx.drawImage(img,0,0);
+    const rows=Math.max(1,Math.floor(1000000/w));
+    for(let y=0;y<h;y+=rows){
+      if(!active()){canvas.width=0;return null;}
+      const rh=Math.min(rows,h-y);
+      const pixels=wctx.getImageData(0,y,w,rh),b=pixels.data;
+      for(let j=0;j<b.length;j+=4){
+        const lum=(54*b[j]+183*b[j+1]+19*b[j+2]+128)>>8;
+        const delta=lut[lum];
+        b[j]+=delta;
+        b[j+1]+=delta;
+        b[j+2]+=delta;
+      }
+      wctx.putImageData(pixels,0,y);
+      if(y+rows<h)await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if(!active()){canvas.width=0;return null;}
+    canvas.getContext('2d').drawImage(work,0,0);
+  }finally{work.width=0;}
   return count('cpu');
 }
 async function balancePreview(img,i){
   const lut=balanceLut(i),src=img.src;
   if(!lut||!img.isConnected)return;
+  const active=()=>img.isConnected&&img.src===src&&balanceLut(i)===lut;
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  const cacheKey=src+'|'+w+'x'+h+'|'+balanceLutId(lut);
   try{
-    const canvas=await balancedCanvas(img,lut);
-    if(img.isConnected&&img.src===src&&balanceLut(i)===lut){
+    let source=balancePreviewCache.get(cacheKey);
+    let canvas;
+    if(source && source.width===w && source.height===h){
+      balancePreviewCache.delete(cacheKey);
+      balancePreviewCache.set(cacheKey,source);
+      canvas=document.createElement('canvas');
+      canvas.width=w;canvas.height=h;
+      canvas.getContext('2d').drawImage(source,0,0);
+    }else{
+      canvas=await balancedCanvas(img,lut,active);
+      if(!canvas)return;
+      if(w*h<=4200000){
+        const snap=document.createElement('canvas');
+        snap.width=w;snap.height=h;
+        snap.getContext('2d').drawImage(canvas,0,0);
+        balancePreviewCache.set(cacheKey,snap);
+        while(balancePreviewCache.size>24){
+          const first=balancePreviewCache.keys().next().value;
+          balancePreviewCache.get(first).width=0;
+          balancePreviewCache.delete(first);
+        }
+      }
+    }
+    if(active()){
       canvas.setAttribute('aria-label',img.alt);
       if(img.dataset.aiId!==undefined){
         canvas.style.cssText=img.style.cssText;
@@ -61,14 +119,17 @@ function updateBalanceButton(){
 }
 function clearModeBalance(key){
   balanceResults.delete(key);
+  clearBalancePreviewCache();
 }
 function resetBalance(){
   for(const key of balanceResults.keys()) clearModeBalance(key);
+  clearBalancePreviewCache();
   updateBalanceButton();
 }
 function toggleBalance(){
   const result = balanceResults.get(mode);
   if(result) result.enabled = !result.enabled;
+  clearBalancePreviewCache();
   closeDlg();
   draw();
   say(result?.enabled?"已恢复匀色":"已切换至原片");
@@ -117,7 +178,7 @@ async function balanceSample(i,policy,signal,stats){
   signal.throwIfAborted();
   const canvas=document.createElement('canvas');
   canvas.width=w;canvas.height=h;
-  const ctx=canvas.getContext('2d');
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.drawImage(img,0,0,w,h);
   const pixels=ctx.getImageData(0,0,w,h);
   canvas.width=0;
@@ -144,21 +205,23 @@ async function balanceSample(i,policy,signal,stats){
 }
 
 function balanceLane(signal){
-  let worker;
-  const stop=()=>{worker?.terminate();worker=null;};
+  let worker,lastBase=null;
+  const stop=()=>{worker?.terminate();worker=null;lastBase=null;};
   async function match(base,target,histogram){
     signal.throwIfAborted();
     if(typeof Worker!=='undefined'){
       try{
-        worker??=new Worker('./js/balance-worker.js');
+        if(!worker){worker=new Worker('./js/balance-worker.js');lastBase=null;}
+        const sendBase=lastBase===base?null:base;
         const data=await new Promise((resolve,reject)=>{
           const abort=()=>reject(signal.reason);
           signal.addEventListener('abort',abort,{once:true});
           const finish=fn=>value=>{signal.removeEventListener('abort',abort);fn(value);};
           worker.onmessage=finish(e=>resolve(e.data));
           worker.onerror=finish(reject);
-          worker.postMessage({base,target,histogram});
+          worker.postMessage({base:sendBase,target,histogram});
         });
+        if(sendBase) lastBase=base;
         if(data.lut)return data.lut;
         return Promise.reject(Error(data.error));
       }catch(e){stop();signal.throwIfAborted();}
