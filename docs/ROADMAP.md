@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.99.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.99.1**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.99.1 · 导出背景跟随网页主题
+
+每次打开「导出作品」时，深色主题默认使用 Android 黑（#121212），浅色主题默认使用白色（#FFFFFF）。图片、拼图和视频共用此设置，手动改色仅在本次窗口内生效。 待用户验收。
 
 ## 当前交付范围
 

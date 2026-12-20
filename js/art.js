@@ -701,11 +701,12 @@ function updateVideoControls() {
     profile.width+" × "+profile.height+" · "+profile.fps+" fps · "+profile.bitrate/1000000+" Mbps";
 }
 function exportLayers(){
+  const darkPaper = document.documentElement.dataset.theme === 'dark';
   const ratios = current?.grid?.w && current.grid.h ? '<option value="0">按取景比例</option>' : '';
   return '<div id="videoOptions" hidden><div class="row"><label>视频画幅<select id="videoRatio">'+ratios+
     '<option value="0.75">3:4</option><option value="0.5625">9:16</option><option value="1.7777777778">16:9</option><option value="2.35">2.35:1</option><option value="1.3333333333">4:3</option><option value="1">1:1</option></select></label>'+
     '<label>视频分辨率<select id="videoTier"><option>1080P</option><option selected>2K · 1440P</option><option>4K · 2160P</option></select></label></div><small id="videoSpecs"></small></div>'+
-    '<label hidden>跨年代输出<select id="landExport"><option value="history">历史一致性</option><option value="visual">视觉高清 · 使用已选 AI 版本</option></select><small>历史模式按最粗展示帧统一采样，保留匀色。视觉模式未增强区域保留展示帧。视频画幅独立设置。</small></label><div class="exportLayers"><label>背景<select id="paper"><option value="light">白色</option><option value="dark">Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
+    '<label hidden>跨年代输出<select id="landExport"><option value="history">历史一致性</option><option value="visual">视觉高清 · 使用已选 AI 版本</option></select><small>历史模式按最粗展示帧统一采样，保留匀色。视觉模式未增强区域保留展示帧。视频画幅独立设置。</small></label><div class="exportLayers"><label class="paperChoice">背景<select id="paper"><option value="light">白色</option><option value="dark"'+(darkPaper?' selected':'')+'>Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
 }
 function sizes() {
   return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';
