@@ -118,6 +118,14 @@ function hd(profile){
           try{worker.postMessage(data,data.init?[]:data.patch?[data.input.buffer,data.patch.mask.buffer]:[data.buffer]);}catch(e){failed(e);}
         });
       }
+      const started=performance.now();
+      const timing=run.timing={read:0,tiles:0,png:0};
+      function elapsed(){
+        if(scale!==4)return '';
+        const seconds=ms=>(ms/1000).toFixed(1)+' 秒';
+        return ' · 总用时 '+seconds(performance.now()-started)+' · 读带等待 '+seconds(timing.read)+
+          ' · 图块推理与回传 '+seconds(timing.tiles)+' · PNG 提交与等待 '+seconds(timing.png);
+      }
       async function ensureModel(frame){
         const key=auto?landModelKey(frame):null;
         if(auto&&!key)throw Error('缺少该传感器的模型');
@@ -193,6 +201,7 @@ function hd(profile){
             (temporary?' · '+temporary+' 张未写入本机，请及时另存':'')+
             (pending?' · 未处理 '+pending+' 张':'')+
             (failures.length?' · 失败 '+failures.join('，'):'');
+          status.textContent+=elapsed();
           if(!created && !reused) throw Error(status.textContent);
           const warning=!!(temporary||pending||skipped||failures.length);
           return {warning,repeat:retry?'重试失败及未处理项':'继续超清',summary:(warning?'请核对结果':'批量超清完成')+' · '+status.textContent};
@@ -201,6 +210,7 @@ function hd(profile){
         const prior=pan&&$("hdPanFiles").files.length?null:await AI.find(f,roi,hash);
         signal.throwIfAborted();
         const saved=prior ? await AI.selectResult(f,prior,out,status) : await generate(f,status,out);
+        if(scale===4)status.textContent+=elapsed();
         return {warning:!saved};
       }finally{controls.disabled=false;if(batch && frames.includes(f)) draw();}
     },'开始高清推理');

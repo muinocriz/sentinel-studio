@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.97.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.98.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.98.0 · 后台无损 PNG 编码与超清耗时统计
+
+哨兵 ×4 允许一条输出带在独立线程编码，同时处理后续图块。沿用同一 PNG 滤波、压缩级别和行序。启动失败及低内存大图使用同步编码。读带及 PNG 时间计入前台实际等待，图块时间含回传，分项不覆盖全部总耗时。
 
 ## 0.97.0 · 哨兵图块双缓冲与线程内裁边
 

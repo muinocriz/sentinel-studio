@@ -122,7 +122,7 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   signal.throwIfAborted();
   const low=navigator.deviceMemory<=4;
   const readRange=parallel?hdRangeReader((low?8:32)*1024**2):undefined;
-  const writer=hdPNG(width,height);
+  let writer;
   const longest=Math.max(width,height);
   // Downsample from live strips before PNG assembly, never decode the result here.
   const levels=[];
@@ -137,6 +137,8 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
   }
   signal.addEventListener('abort',cancel,{once:true});
   try{
+    writer=parallel&&(!low||width<=4096)?await hdBackgroundPNG(width,height,signal):hdPNG(width,height);
+    signal.throwIfAborted();
     const previews={};
     const stride=w+pad;
     let done=0,valid=0,fused=0;
@@ -151,7 +153,9 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
     for(let sy=0;sy<h;sy+=384){
       const rows=Math.min(h-sy,384);
       status.textContent='读取四波段 · '+(sy/384+1)+' / '+Math.ceil(h/384);
+      const readStart=performance.now();
       const loaded=await (pending||read(sy));
+      run.timing.read+=performance.now()-readStart;
       signal.throwIfAborted();
       if(loaded.error)throw loaded.error;
       const {bands}=loaded;
@@ -202,10 +206,12 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
           for(let x=0;x<w;x+=96){
             signal.throwIfAborted();
             status.textContent='推理 '+(++done)+' / '+blocks+' · '+Math.floor((done-1)*100/blocks)+'%';
+            const tileStart=performance.now();
             const task=run(next);
             try{next=x+96<w?prepare(x+96):null;}
             catch(error){await task;throw error;}
             const {pixels,input}=await task;
+            run.timing.tiles+=performance.now()-tileStart;
             spare=input;
             const block=new ImageData(pixels,Math.min(96,w-x)*scale,bh*scale);
             strip.putImageData(block,x*scale,0);
@@ -229,7 +235,9 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
           }
           strip.putImageData(block,x*scale,0);
         }
-        writer.append(strip,n);
+        const pngStart=performance.now();
+        await writer.append(strip,n);
+        run.timing.png+=performance.now()-pngStart;
         for(const level of levels){
           if(level.failed) continue;
           const {ctx}=level,c=ctx.canvas;
@@ -244,15 +252,70 @@ async function renderHDStripes(f,roi,run,signal,status,original,tile,strip,detai
     if(detail&&!fused)throw Error('B8 与有效彩色像素无重叠');
     if(!valid) throw Error('范围内没有有效像元');
     signal.throwIfAborted();
-    const blob=writer.finish();
+    const flush=performance.now();
+    const blob=await writer.finish();
+    run.timing.png+=performance.now()-flush;
     for(const {ctx,name,failed} of levels){
       if(failed || ctx.isContextLost?.()) continue;
       try{previews[name]=await canvasBlob(ctx.canvas);}catch{ /* Full PNG still usable. */ }
     }
     return {blob,previews};
   }finally{
+    writer?.stop?.();
     signal.removeEventListener('abort',cancel);
     controller.abort();
     for(const {ctx} of levels) ctx.canvas.width=0;
   }
+}
+// One pending stripe at most. If startup fails, keep the synchronous writer.
+async function hdBackgroundPNG(width,height,signal){
+  let worker,rejectTask,failed;
+  function stop(){
+    worker?.terminate();
+    signal.removeEventListener('abort',abort);
+  }
+  function abort(){rejectTask?.(signal.reason);stop();}
+  function send(data,transfer=[]){
+    return new Promise((resolve,reject)=>{
+      signal.throwIfAborted();
+      if(failed)throw failed;
+      rejectTask=reject;
+      worker.onmessage=({data})=>{
+        rejectTask=null;
+        if(data.error)reject(Error(data.error));else resolve(data);
+      };
+      worker.postMessage(data,transfer);
+    });
+  }
+  try{
+    worker=new Worker(new URL('hd-png-worker.js',hdWorkerURL));
+    signal.addEventListener('abort',abort,{once:true});
+    worker.onerror=worker.onmessageerror=()=>{
+      failed=Error('PNG 编码线程不可用，请重试');
+      rejectTask?.(failed);
+    };
+    await send({init:true,width,height});
+  }catch{
+    stop();
+    signal.throwIfAborted();
+    return hdPNG(width,height);
+  }
+  let pending;
+  async function drain(){
+    const error=await pending;
+    if(error)throw error;
+    signal.throwIfAborted();
+  }
+  return {
+    async append(ctx,rows){
+      await drain();
+      const pixels=ctx.getImageData(0,0,width,rows).data;
+      pending=send({pixels,width,rows},[pixels.buffer]).then(()=>null,error=>error);
+    },
+    async finish(){
+      await drain();
+      return (await send({finish:true})).blob;
+    },
+    stop
+  };
 }
