@@ -1,6 +1,6 @@
 # Sentinel Studio · 遥感历史图像工坊
 
-**v0.115.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.116.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
 
@@ -118,3 +118,9 @@ L7–9 在一键高清可选 B8 融合后 ×3。在线匹配或指定同景本�
 ## 维护入口
 
 [开发索引](AGENTS.md) · [开发进度](docs/ROADMAP.md) · [需求与目标](docs/REQUIREMENTS.md) · [模块与存储](docs/ARCHITECTURE.md) · [操作说明](docs/INTERACTIONS.md) · [数据与模型](docs/DATA.md) · [部署](docs/PAGES.md) · [验收清单](docs/QA.md)
+
+## 对照原版超分
+
+内置 SEN2SRLite ×4 默认使用优化版，首次加载或预检失败时自动尝试 0.106.0 原版。首次成功后同一选择不再自动切换。模型文件与 AI 结果按实际 SHA-256 区分。本地 ONNX 和 ×3 不参与回退。两版画质等价性待验证。
+
+手动对照时，下载 [0.106.0 原版 ONNX](https://raw.githubusercontent.com/muinocriz/sentinel-studio/master/models/sen2sr-lite-rgbn-x4-reference.onnx)，在「一键高清」展开「本地 ONNX · ×4」选择该文件。预检摘要前缀为 `adedaacb492c`。清空本地选择后恢复默认。

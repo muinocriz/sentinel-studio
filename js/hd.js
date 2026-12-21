@@ -36,6 +36,7 @@ function hd(profile){
   const crop=batch?framing.box():null;
   const region=crop && (crop[2]<1||crop[3]<1)?crop:null;
   const skipped=indices.length-targets.length;
+  let reference=false, initialized=false;
   let worker=null,hash=null,retry=null,loadedKey=null;
   const unsaved=new Map();
   function rescue(out){
@@ -76,7 +77,7 @@ function hd(profile){
     hash=null;
     loadedKey=null;
   }
-  const hint=auto?'按卫星自动选择 ×3 · 单个模型约 34 KiB':scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 首次约 469 KiB';
+  const hint=auto?'按卫星自动选择 ×3 · 单个模型约 34 KiB':scale===3?'请选择本地 RGBN ×3 ONNX':'默认 SEN2SRLite ×4 · 469 KiB，预检失败尝试原版 3.71 MiB';
   function resetSession(){
     release();
     $('ok').textContent='开始高清推理';
@@ -144,11 +145,28 @@ function hd(profile){
           worker ??= new Worker(hdWorkerURL,{type:'module'});
           status.textContent=file?'预检本地模型…':auto?'预检 '+satelliteLabel(frame)+' ×3…':'检查设备并加载 SEN2SRLite ×4，首次需联网…';
           const quota=await navigator.storage?.estimate?.().catch(()=>null);
-          ({hash}=await run({init:true,file,scale,key,side}));
+          signal.throwIfAborted();
+          try{
+            ({hash}=await run({init:true,file,scale,key,side,reference}));
+          }catch(error){
+            signal.throwIfAborted();
+            // Only switch before the first successful initialization in this selection.
+            if(file||scale!==4||reference||initialized) throw error;
+            status.textContent='优化版预检失败，尝试原版 SEN2SRLite ×4…';
+            worker=new Worker(hdWorkerURL,{type:'module'});
+            try{
+              ({hash}=await run({init:true,scale,key,side,reference:true}));
+              reference=true;
+            }catch(fallback){
+              signal.throwIfAborted();
+              throw Error('优化版：'+error.message+' · 原版：'+fallback.message);
+            }
+          }
+          initialized=true;
           loadedKey=key;
           signal.throwIfAborted();
 
-          $('hdCache').textContent=(auto?key+' ×3 · ':'')+'模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
+          $('hdCache').textContent=(file?'本地 · ':auto?key+' ×3 · ':reference?'已回退原版 ×4 · ':'优化版 ×4 · ')+'模型已就绪 · '+hash.slice(0,12)+' · 换框无需重新加载';
           $('hdCache').title='SHA-256 '+hash+(quota?.quota?' · 站点可用约 '+Math.floor((quota.quota-quota.usage)/1048576)+' MiB':'');
         }
       }
@@ -241,6 +259,8 @@ function hd(profile){
   const area=bindHDRegion(g,photos[frames.indexOf(f)],region,step,scale,side);
   $('dlg').addEventListener('close',release,{once:true});
   $('hdModel').onchange=()=>{
+    reference=false;
+    initialized=false;
     retry=null;
     resetSession();
     $('hdCache').removeAttribute('title');

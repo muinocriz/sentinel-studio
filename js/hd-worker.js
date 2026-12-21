@@ -4,6 +4,10 @@ const sentinel={
   digest:'6f7804362aeb35029689bf1376e838008d1e63cc65a0aa7b39c95c9abaee2bf7',
   file:'sen2sr-lite-rgbn-x4.onnx',size:480493
 };
+const referenceModel={
+  digest:'adedaacb492c79c6c0d94cbd50296ce9bd43e2a5314a9cda71a3d7ba8342367c',
+  file:'sen2sr-lite-rgbn-x4-reference.onnx',size:3888225
+};
 async function landModel(key){
   const r=await fetch(new URL('../models/landsat.json',import.meta.url),{redirect:'error'});
   if(!r.ok)throw Error('模型清单 HTTP '+r.status);
@@ -20,9 +24,9 @@ async function sha256(bytes){
 }
 
 const report=progress=>postMessage({progress});
-async function builtin(key){
-  const {digest,file,size}=key?await landModel(key):sentinel;
-  const name=key?'Landsat '+key+' ×3':'SEN2SRLite';
+async function builtin(key,reference=false){
+  const {digest,file,size}=key?await landModel(key):reference?referenceModel:sentinel;
+  const name=key?'Landsat '+key+' ×3':reference?'SEN2SRLite 原版':'SEN2SRLite 优化版';
   const modelURL=new URL('../models/'+file,import.meta.url);
   modelURL.searchParams.set('sha256',digest);
   report('检查 '+name+' 缓存…');
@@ -133,7 +137,7 @@ self.onmessage=async ({data})=>{
         try{await session.release();}catch{}
         session=null;
       }
-      const selected=data.file ? {bytes:await data.file.arrayBuffer()} : await builtin(data.key);
+      const selected=data.file ? {bytes:await data.file.arrayBuffer()} : await builtin(data.key,data.reference);
       const {bytes}=selected;
       const hash=selected.hash || await sha256(bytes);
       try{

@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.115.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.116.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.116.0 · 恢复 SEN2SRLite 原版与预检回退
+
+优化版替换旧文件后缺少对照路径。内置 SEN2SRLite ×4 默认使用优化版，首次加载或预检失败时自动尝试 0.106.0 原版。首次成功后同一选择不再自动切换。模型文件与 AI 结果按实际 SHA-256 区分。本地 ONNX 和 ×3 不参与回退。两版画质等价性待验证。
 
 ## 0.115.0 · 隔离并发月份检索状态
 
