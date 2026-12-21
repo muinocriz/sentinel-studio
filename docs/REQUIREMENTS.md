@@ -332,3 +332,8 @@ v3 各档位包括展示帧、项目配置及已有匀色映射。NDVI 另存。
 - [Sentinel Hub OAuth 认证](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Overview/Authentication.html) · [Process API](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Process.html)
 - [MDN 浏览器存储配额与回收](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) · [视频编码配置检测](https://developer.mozilla.org/en-US/docs/Web/API/VideoEncoder/isConfigSupported_static)
 - [mp4-muxer 维护状态](https://github.com/Vanilagy/mp4-muxer) · [Mediabunny](https://mediabunny.dev/)
+
+
+## 0.115.0 检索完整性
+
+每个数据源按北京时间逐月记录结果，四个月份并发。单页临时错误最多重试两次，永久错误直接报告。某月分页失败保留已读图幅，标记失败并继续后续月份。只有所有适用来源均成功的月份才计入完成，零图幅也算成功。提前结束区分未查完与未检索。例如二月失败不阻止三月。

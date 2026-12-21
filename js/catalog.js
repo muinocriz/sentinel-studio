@@ -384,6 +384,9 @@ async function search() {
     if(!windows.length) throw Error("无可检索月份，请检查月份与日期范围（1982 年起）");
     let completed=0,count=0,currentMonth="";
     let nextWindow=0;
+    for(const source of sources) source.months=new Map(
+      windows.filter(w=>Number(w.label.slice(0,4))>=source.year).map(w=>[w.label,"pending"])
+    );
     function progress(){
       if(pages.signal.aborted) return;
       $("note").textContent="正在查 "+currentMonth+" · 已完整查完 "+completed+"/"+windows.length+
@@ -398,9 +401,9 @@ async function search() {
         const {start,last,label}=windows[idx];
         currentMonth=label;
         const available=sources.filter(s=>+label.slice(0,4)>=s.year);
-        const running=available.filter(s=>!s.stopped);
+        const running=available;
         if(!running.length) continue;
-        running.forEach(s=>{s.state=label+" 查询中";});
+        running.forEach(s=>{s.months.set(label,"partial");s.state=label+" 查询中";});
         progress();
         let failedAny=false;
         await Promise.all(running.map(async s=>{
@@ -421,27 +424,18 @@ async function search() {
               s.state=next?label+" 第 "+seen.size+" 页已读":label+" 完成";
               progress();
             }
-            s.streak=0;
+            s.months.set(label,"complete");
           }catch(error){
             if(pages.signal.aborted) return;
             failedAny=true;
-            s.streak=(s.streak||0)+1;
-            s.failedMonths=(s.failedMonths||[]);
-            s.failedMonths.push(label);
+            s.months.set(label,"failed");
             s.lastError=error.message;
-            if(s.streak>=3){
-              s.stopped=true;
-              s.error=label+" 连续失败后已暂停（"+error.message+"）";
-              s.state="已暂停";
-            }else{
-              s.error="部分月份失败："+s.failedMonths.slice(0,4).join("、")+(s.failedMonths.length>4?" 等"+s.failedMonths.length+"个月":"")+"（"+s.lastError+"）";
-              s.state=label+" 失败";
-            }
+            s.state=label+" 失败";
             progress();
           }
         }));
         if(pages.signal.aborted) break;
-        if(!failedAny && !available.some(s=>s.stopped)) completed++;
+        if(!failedAny) completed++;
         progress();
       }
     }
@@ -449,7 +443,13 @@ async function search() {
     if(ctrl.signal.aborted) return;
     const warnings=[], grouped=[];
     for(const s of sources){
-      if(s.error) warnings.push(s.name+" "+s.error);
+      for(const [state,title] of [["failed","失败"],["partial","未查完"],["pending","未检索"]]){
+        const labels=[...s.months].filter(([,v])=>v===state).map(([label])=>label);
+        if(!labels.length) continue;
+        const example=labels.slice(0,4).join("、")+(labels.length>4?" 等":"");
+        warnings.push(s.name+" "+title+" "+labels.length+" 个月（"+example+
+          (state==="failed"?"，最近错误 "+s.lastError:"")+"）");
+      }
       try{
         const rows=s.rows(s.items);
         if(s.items.length && !rows.length) warnings.push(s.name+" 无兼容图幅");
@@ -486,7 +486,7 @@ async function search() {
     }
     results.sort((a,b)=>a.date.localeCompare(b.date)||rank(a,b));
     $("note").textContent =
-      (pages.signal.aborted?"已在 "+currentMonth+" 提前结束，当月可能不完整 · ":"")+
+      (pages.signal.aborted? "已提前结束 · ":"")+
       "已完整查完 "+completed+"/"+windows.length+" 个月 · "+count+" 个图幅 · "+
       "图幅云量超限已排除 "+overCloud+" 组 · "+
       (warnings.length?"结果不完整："+warnings.join("，")+"，可重新查询 · ":"")+
