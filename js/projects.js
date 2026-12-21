@@ -347,15 +347,17 @@ async function localFrame(blob, f, knownBytes = null) {
     const head = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
     dims = parseImageDimensions(head);
   }
-  let w, h;
-  if (dims) {
-    [w, h] = dims;
-  } else {
-    const b = await createImageBitmap(blob);
-    w = b.width;
-    h = b.height;
-    b.close();
+  const label = f.file || blob?.name || f.id;
+  if (dims && dims[0] * dims[1] > 50e6) throw Error(label + " 超过 5000 万像素");
+  // Decode one frame at a time before any import transaction, including ZIP merges.
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(blob);
+  } catch {
+    throw Error(label + " 无法解码，请更换图片或重新获取项目包");
   }
+  const {width:w, height:h} = bitmap;
+  bitmap.close();
   if (!w || !h || w * h > 50e6) throw Error("单幅影像过大");
   if (!/^\d{4}-\d\d-\d\d$/.test(f.date) || !Number.isFinite(Date.parse(f.date)))
     throw Error("日期无效");

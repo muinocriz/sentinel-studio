@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.113.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.114.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.114.0 · 导入前逐帧解码
+
+文件头只能提供尺寸。保留尺寸预检，本地图片和项目包展示帧逐张解码并立即释放，失败时报告文件名并阻止整批写入。
 
 ## 0.113.0 · 扩充核心自动化回归测试与静态一致性校验
 
