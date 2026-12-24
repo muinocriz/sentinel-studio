@@ -31,6 +31,13 @@ const distanceTool=(()=>{
     el.className="measureEnd";
     el.innerHTML='<span></span><button type="button">×</button>';
     const del=el.lastChild;
+    if(mode===1){
+      del.hidden=true;
+      el.style.pointerEvents=el.firstChild.style.pointerEvents="none";
+      el.inert=true;
+      layer.append(el);labels.set(line,el);
+      return el;
+    }
     let timer;
     const show=()=>{clearTimeout(timer);el.classList.add("shown")};
     const hide=()=>{clearTimeout(timer);el.classList.remove("shown")};
@@ -105,18 +112,25 @@ const distanceTool=(()=>{
     const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
     return {x:p.x,y:p.y};
   }
+  function read(g,k){
+    const d=design.distances;
+    const inside=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.y>=0&&p.x<=g.w&&p.y<=g.h;
+    return d?.key===k&&Array.isArray(d.lines)?d.lines.filter(l=>Array.isArray(l)&&l.length>=2&&l.every(inside)):[];
+  }
   function mount(){
     observer.disconnect();resize.disconnect();labels.clear();
     svg=layer=null;hover=null;
     grid=studioOSM.grid();
     button.hidden=mode!==0||!grid||![grid.w,grid.h].every(n=>Number.isFinite(n)&&n>0);
-    if(button.hidden){enabled=false;draft=[];return}
+    if(button.hidden){
+      enabled=false;draft=[];
+      if(mode!==1||!$("edge")||!grid||![grid.w,grid.h].every(n=>Number.isFinite(n)&&n>0))return;
+    }
     button.title=enabled?"结束并退出测距":"测距";
     const k=JSON.stringify([grid.epsg,grid.l,grid.t,grid.w,grid.h]);
     if(owner!==design||key!==k){
       key=k;owner=design;draft=[];enabled=false;
-      const d=design.distances;
-      lines=d?.key===key&&Array.isArray(d.lines)?d.lines.filter(l=>Array.isArray(l)&&l.length>=2&&l.every(valid)):[];
+      lines=read(grid,k);
     }
     svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
     svg.setAttribute("viewBox","0 0 "+grid.w+" "+grid.h);
@@ -148,5 +162,5 @@ const distanceTool=(()=>{
       e.preventDefault();e.stopPropagation();draft=[];hover=null;draw();
     }
   },true);
-  return {mount,close:()=>{if(enabled)toggle(false)}};
+  return {mount,read,fmt,close:()=>{if(enabled)toggle(false)}};
 })();

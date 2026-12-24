@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.119.1**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.120.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.120.0 · 测量标注叠加
+
+双图对比只读显示已完成的测距和范围。图片与视频可分别选择测距线与累计距离、范围圈与半径。 单图和双图默认勾选有数据的项，拼图和延时默认关闭。仅影响本次导出。
 
 ## 0.119.1 · 高清推理预检
 

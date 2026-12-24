@@ -167,11 +167,21 @@ const rangeTools=(()=>{
     motion(e);change(drag.work);
   }
   const observer=new MutationObserver(draw),resize=new ResizeObserver(draw);
+  function read(g,k){
+    const data=design.ranges;
+    const ids=new Set();
+    return data?.key===k&&Array.isArray(data.items)?data.items.filter(a=>{
+      if(!a||![a.x,a.y,a.r,a.opacity].every(Number.isFinite)||a.x<0||a.x>g.w||a.y<0||a.y>g.h||
+        !Number.isInteger(a.r)||a.r<1||a.r>300000||!Number.isSafeInteger(a.id)||a.id<=0||ids.has(a.id)||
+        a.opacity<0||a.opacity>1||typeof a.color!=="string"||!/^#[a-f0-9]{6}$/i.test(a.color))return false;
+      ids.add(a.id);return true;
+    }).map(({x,y,r,id,color,opacity})=>({x,y,r,id,color,opacity})):[];
+  }
   function mount(){
     observer.disconnect();resize.disconnect();
     svg=drag=draft=null;
     grid=studioOSM.grid();
-    if(mode!==0||!grid||![grid.w,grid.h].every(n=>Number.isFinite(n)&&n>0)){
+    if((mode!==0&&(mode!==1||!$("edge")))||!grid||![grid.w,grid.h].every(n=>Number.isFinite(n)&&n>0)){
       editing=false;
       panel.innerHTML=mode===0?"<small>缺少地理网格，无法测量范围</small>":"";
       return;
@@ -179,14 +189,7 @@ const rangeTools=(()=>{
     const k=JSON.stringify([grid.epsg,grid.l,grid.t,grid.w,grid.h]);
     if(owner!==design||key!==k){
       owner=design;key=k;history=[];editing=false;
-      const data=design.ranges;
-      const ids=new Set();
-      items=data?.key===key&&Array.isArray(data.items)?data.items.filter(a=>{
-        if(!a||![a.x,a.y,a.r,a.opacity].every(Number.isFinite)||a.x<0||a.x>grid.w||a.y<0||a.y>grid.h||
-          !Number.isInteger(a.r)||a.r<1||a.r>300000||!Number.isSafeInteger(a.id)||a.id<=0||ids.has(a.id)||
-          a.opacity<0||a.opacity>1||typeof a.color!=="string"||!/^#[a-f0-9]{6}$/i.test(a.color))return false;
-        ids.add(a.id);return true;
-      }).map(({x,y,r,id,color,opacity})=>({x,y,r,id,color,opacity})):[];
+      items=read(grid,k);
       selected=items[0]?.id;
     }
     svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -196,7 +199,9 @@ const rangeTools=(()=>{
     $("map").append(svg);
     svg.onpointerdown=down;svg.onpointermove=motion;svg.onpointerup=up;svg.onpointercancel=cancel;
     observer.observe($("map"),{attributes:true,attributeFilter:["style"]});resize.observe(svg);
-    render();
+    if(mode===1){
+      editing=false;panel.innerHTML="";svg.style.pointerEvents="none";draw();
+    }else render();
   }
   document.addEventListener("keydown",e=>{
     if(!editing||!svg||$("dlg").open||e.target.closest?.("input,textarea,select,[contenteditable]"))return;
@@ -206,5 +211,5 @@ const rangeTools=(()=>{
     else return;
     e.preventDefault();e.stopPropagation();
   },true);
-  return {mount,closeEditor(){if(editing){editing=false;cancel()}}};
+  return {mount,read,fmt,closeEditor(){if(editing){editing=false;cancel()}}};
 })();

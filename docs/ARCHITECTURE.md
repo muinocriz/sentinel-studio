@@ -2,6 +2,10 @@
 
 [算法、阈值与示例](ALGORITHMS.md) · 每月优选在 js/catalog.js 处理，实际覆盖率由 js/tiles.js 在拼接时判断。
 
+## 0.120.0 · 测量标注叠加
+
+js/distance.js 与 js/ranges.js 共享各自的网格校验和格式化入口。js/art.js 在地图之后绘制测量快照，视频沿用共享导出会话。
+
 ## 0.119.0 · 多点测距
 
 js/distance.js 在单图视口使用 SVG 绘制折线、DOM 显示终点标签，与范围编辑互斥。

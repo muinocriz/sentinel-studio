@@ -267,7 +267,7 @@ function createExportSession() {
     cache.clear();
     osm.dispose?.();
   }
-  return { osm, imageAt: load, prefetch, evict, dispose };
+  return { osm, measurements:measurementSnapshot(), imageAt: load, prefetch, evict, dispose };
 }
 function canvasBlob(c, type = "image/png") {
   return new Promise((ok, no) =>
@@ -304,6 +304,7 @@ function artwork(preview = false, shared = null) {
   const dark = $("paper").value === "dark", paper = dark ? "#121212" : "#ffffff", ink = dark ? "#ffffff" : "#121212";
   const crop = framing.box();
   const ownOsm = !shared, osm = shared ? shared.osm : studioOSM.snapshot();
+  const measurements=shared?.measurements||measurementSnapshot();
   const loadImage = shared ? shared.imageAt : imageAt;
   if (!ctx) throw Error("无法创建导出画布，请选择较小画幅");
   ctx.imageSmoothingQuality = "high";
@@ -387,6 +388,7 @@ function artwork(preview = false, shared = null) {
           progress("合成影像与地图图层 "+(k+1)+" / "+indices.length);
           if(!skipAI) await AI.overlay(ctx,i,left-sx*iw,topEdge-sy*ih,iw,ih,crop);
           await osm.draw(ctx,left,topEdge,iw*sw,ih*sh,crop);
+          measurements(ctx,left,topEdge,iw*sw,ih*sh,crop);
           ctx.restore();
           if (wipe) wipe.bounds = [left, topEdge, iw*sw, ih*sh];
         } finally {
@@ -796,13 +798,79 @@ function updateVideoControls() {
   if (profile) $("videoSpecs").textContent =
     profile.width+" × "+profile.height+" · "+profile.fps+" fps · "+profile.bitrate/1000000+" Mbps";
 }
+function measurementData(){
+  const g=studioOSM.grid();
+  if(!g||![g.w,g.h].every(v=>Number.isFinite(v)&&v>0))return {lines:[],rings:[]};
+  const key=JSON.stringify([g.epsg,g.l,g.t,g.w,g.h]);
+  return {g,lines:distanceTool.read(g,key),rings:rangeTools.read(g,key)};
+}
+function measurementOptions(){
+  const {lines,rings}=measurementData();
+  const option=(id,title,count)=>'<label><input type="checkbox" id="'+id+'" '+
+    (count&&mode<2?'checked':count?'':'disabled')+'> '+title+'（'+count+'）</label>';
+  return '<div>测量标注 '+option('outDistance','测距线与累计距离',lines.length)+
+    option('outRanges','范围圈与半径',rings.length)+
+    '<small>仅影响本次导出，编辑请返回单图。</small></div>';
+}
+function measurementSnapshot(){
+  const {g,lines,rings}=measurementData();
+  const paths=$("outDistance")?.checked?lines:[];
+  const circles=$("outRanges")?.checked?rings:[];
+  // Coordinates are metres from the full grid’s top left. The caller clips each image.
+  return function draw(ctx,left,top,w,h,[sx,sy,sw,sh]){
+    if(!paths.length&&!circles.length)return;
+    const dx=w/sw/g.w,dy=h/sh/g.h;
+    const X=p=>left+p.x*dx-sx*w/sw,Y=p=>top+p.y*dy-sy*h/sh;
+    const u=Math.min(w,h)/540;
+    ctx.save();
+    ctx.font="600 "+16*u+"px StudioHan, sans-serif";
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    const captions=[];
+    function point(p,color){
+      ctx.beginPath();ctx.arc(X(p),Y(p),4*u,0,2*Math.PI);
+      ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="white";ctx.lineWidth=u;ctx.stroke();
+    }
+    for(const a of circles){
+      ctx.beginPath();ctx.ellipse(X(a),Y(a),a.r*dx,a.r*dy,0,0,2*Math.PI);
+      ctx.fillStyle=a.color;ctx.globalAlpha=a.opacity;ctx.fill();ctx.globalAlpha=1;
+      ctx.strokeStyle=a.color;ctx.lineWidth=2*u;ctx.stroke();point(a,a.color);
+      const y=Y(a)-a.r*dy;
+      captions.push([X(a),y<top?Y(a)+20*u:y,"R"+a.id+" · "+rangeTools.fmt(a.r)]);
+    }
+    for(const line of paths){
+      let total=0;
+      ctx.beginPath();ctx.moveTo(X(line[0]),Y(line[0]));
+      for(let i=1;i<line.length;i++){
+        const p=line[i],q=line[i-1];
+        total+=Math.hypot(p.x-q.x,p.y-q.y);ctx.lineTo(X(p),Y(p));
+      }
+      ctx.lineJoin="round";ctx.lineWidth=3*u;ctx.strokeStyle="#ffbf69";ctx.stroke();
+      for(const p of line)point(p,"#ffbf69");
+      const end=line.at(-1);
+      captions.push([X(end),Y(end),"累计 "+distanceTool.fmt(total)]);
+    }
+    const placed=[];
+    for(const [x,y,label] of captions){
+      if(x<left||x>left+w||y<top||y>top+h)continue;
+      const width=Math.min(w,ctx.measureText(label).width+18*u);
+      const tx=Math.max(left,Math.min(left+w-width,x-width/2));
+      let ty=y<top+40*u?y+9*u:y-38*u;
+      for(let i=0;i<placed.length&&placed.some(b=>Math.abs(ty-b.y)<30*u&&tx<b.right&&tx+width>b.x);i++)
+        ty=top+(ty-top+32*u)%(h-30*u);
+      placed.push({x:tx,y:ty,right:tx+width});
+      ctx.fillStyle="#090c12e6";ctx.fillRect(tx,ty,width,28*u);
+      ctx.fillStyle="white";ctx.fillText(label,tx+width/2,ty+14*u,width-10*u);
+    }
+    ctx.restore();
+  };
+}
 function exportLayers(){
   const darkPaper = document.documentElement.dataset.theme === 'dark';
   const ratios = current?.grid?.w && current.grid.h ? '<option value="0">按取景比例</option>' : '';
   return '<div id="videoOptions" hidden><div class="row"><label>视频画幅<select id="videoRatio">'+ratios+
     '<option value="0.75">3:4</option><option value="0.5625">9:16</option><option value="1.7777777778">16:9</option><option value="2.35">2.35:1</option><option value="1.3333333333">4:3</option><option value="1">1:1</option></select></label>'+
     '<label>视频分辨率<select id="videoTier"><option>1080P</option><option selected>2K · 1440P</option><option>4K · 2160P</option></select></label></div><small id="videoSpecs"></small></div>'+
-    '<label hidden>跨年代输出<select id="landExport"><option value="history">历史一致性</option><option value="visual">视觉高清 · 使用已选 AI 版本</option></select><small>历史模式按最粗展示帧统一采样，保留匀色。视觉模式未增强区域保留展示帧。视频画幅独立设置。</small></label><div class="exportLayers"><label class="paperChoice">背景<select id="paper"><option value="light">白色</option><option value="dark"'+(darkPaper?' selected':'')+'>Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
+    '<label hidden>跨年代输出<select id="landExport"><option value="history">历史一致性</option><option value="visual">视觉高清 · 使用已选 AI 版本</option></select><small>历史模式按最粗展示帧统一采样，保留匀色。视觉模式未增强区域保留展示帧。视频画幅独立设置。</small></label><div class="exportLayers"><label class="paperChoice">背景<select id="paper"><option value="light">白色</option><option value="dark"'+(darkPaper?' selected':'')+'>Android 黑</option></select></label><small>'+framing.summary()+'</small>'+studioOSM.options()+measurementOptions()+'</div><p id="budget" role="status"></p><div class="note" id="exportAI" role="status">正在读取 AI 超清版本…</div>';
 }
 function sizes() {
   return '<label>画幅<select id="size"><option value="1080x1440">3:4</option><option value="1080x1920">9:16</option><option value="1920x1080">16:9</option><option value="1880x800">2.35:1</option><option value="1440x1080">4:3</option><option value="1080x1080">1:1</option><option value="720x960">3:4 小图</option></select></label>';
