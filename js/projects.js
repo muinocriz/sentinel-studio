@@ -292,7 +292,28 @@ function parseImageDimensions(bytes) {
   }
   return null;
 }
-async function exportPack(active) {
+function defaultPackStem() {
+  let region="自定义区域";
+  if (current?.grid) {
+    try {
+      const city=Object.keys(places).map(Number).find(id=>
+        areaPreset({city:id,grid:current.grid})===id);
+      if (city!==undefined) region=places[city][0]+"市";
+    } catch { /* A legacy grid may lack a usable projection. */ }
+  }
+  return region+"-"+frames[0].date.replaceAll("-","");
+}
+function packFilename(value) {
+  const stem=value.trim().replace(/(\.zip\s*)+$/i,"").trim();
+  if (!stem) throw Error("请填写项目文件名");
+  if (/[<>:"/\\|?*\x00-\x1f]|\.$/.test(stem) ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(stem))
+    throw Error("文件名包含特殊字符或系统保留名称，请修改");
+  const name=stem+".zip";
+  if (new TextEncoder().encode(name).length>255) throw Error("文件名过长，请缩短后再导出");
+  return name;
+}
+async function exportPack(active,filename=packFilename(defaultPackStem())) {
   const note=$("packNote");
   const counts = new Map();
   const s = snapshot(),
@@ -338,7 +359,7 @@ async function exportPack(active) {
   if(!active()) return;
   return s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · "+download(
     archive,
-    (s.frames.every(isLand)?"Landsat-":s.frames.some(isLand)?"MultiSensor-":"Sentinel-") + (s.frames[0]?.date || "empty") + ".s2proj.zip",
+    filename,
   );
 }
 async function localFrame(blob, f, knownBytes = null) {
@@ -586,10 +607,30 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div>',
+    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small>',
     "导出项目包",
-    () => run(exportPack),
+    () => {
+      const input=$("packName");
+      let filename;
+      try { filename=packFilename(input.value); }
+      catch(error) {
+        input.focus();
+        input.setCustomValidity(error.message);
+        input.reportValidity();
+        return;
+      }
+      input.value=filename.slice(0,-4);
+      return run(active=>exportPack(active,filename));
+    },
   );
+  const input=$("packName"), initialName=defaultPackStem();
+  input.value=initialName;
+  input.oninput=()=>input.setCustomValidity("");
+  $("resetPackName").onclick=()=>{
+    input.value=initialName;
+    input.setCustomValidity("");
+    input.focus();
+  };
   const msg = $("packNote");
   const level=$('packLevel'),ai=$('packAI'),size=$('packSize');
   let rev=0;
