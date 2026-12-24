@@ -50,7 +50,7 @@ const rangeTools=(()=>{
     svg.style.pointerEvents=editing?"auto":"none";
     const a=active();
     panel.innerHTML='<div class="line"><b>范围工具 · '+items.length+'</b><button id="rgOpen">'+(editing?"完成":"编辑范围")+'</button></div>';
-    $("rgOpen").onclick=()=>{editing=!editing;cancel()};
+    $("rgOpen").onclick=()=>{distanceTool.close();editing=!editing;cancel()};
     if(editing){
       panel.insertAdjacentHTML("beforeend",`
         <div class="rgButtons"><button id="rgNew">＋ 画圆</button><button id="rgSame" ${a?"":"disabled"}>同心圆</button>
@@ -206,5 +206,5 @@ const rangeTools=(()=>{
     else return;
     e.preventDefault();e.stopPropagation();
   },true);
-  return {mount};
+  return {mount,closeEditor(){if(editing){editing=false;cancel()}}};
 })();

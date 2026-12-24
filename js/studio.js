@@ -393,6 +393,7 @@ function paint() {
   framing.mount();
   studioOSM.mount();
   rangeTools.mount();
+  distanceTool.mount();
 }
 function fit() {
   let v = $("view"),

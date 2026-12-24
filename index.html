@@ -799,7 +799,16 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
       .aiDialog button{padding:6px}
       .aiDialog>label{font-size:12px}
     }
-  #rangeTools{margin:12px 0;line-height:1.8}
+  #distanceButton{font-size:13px;width:auto;padding:6px}
+    #distanceButton[aria-pressed=true]{background:#98efd1;color:#08291e}
+    .stage .tools{z-index:22}
+    .measureLabels{position:absolute;inset:0;pointer-events:none;z-index:19}
+    .measureEnd:not([hidden]){position:absolute;display:flex;align-items:center;height:34px;white-space:nowrap;pointer-events:none}
+    .measureEnd span{color:white;background:#101720ee;border-radius:16px;padding:7px 11px;font:12px system-ui;pointer-events:auto;cursor:default;user-select:none}
+    .measureEnd button[type=button]{opacity:0;pointer-events:none;width:34px;height:34px;padding:0;border:2px solid white;background:#aa3444;color:white;border-radius:50%;font:22px/1 system-ui;transition:opacity .1s}
+    .measureEnd.shown{z-index:3;pointer-events:auto}
+    .measureEnd.shown button[type=button],.measureEnd button[type=button]:focus-visible{opacity:1;pointer-events:auto}
+    #rangeTools{margin:12px 0;line-height:1.8}
     #rangeTools :is(input,button){min-width:0;max-width:100%}
     #rangeTools .line input{max-width:52%}
     #rgSlide{width:100%}
@@ -848,7 +857,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
     ><button onclick="project()">项目</button
     ><button class="pri" onclick="output()">导出作品 ↗</button>
     <div class="headerTools">
-      <button type="button" class="version" title="检查更新" aria-controls="appUpdate">v0.118.0</button>
+      <button type="button" class="version" title="检查更新" aria-controls="appUpdate">v0.119.0</button>
       <a href="https://github.com/muinocriz/sentinel-studio" target="_blank" rel="noopener noreferrer" title="GitHub 项目（新窗口）" aria-label="在新窗口打开 GitHub 项目"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.13c-3.22.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.26-1.28-5.26-5.72 0-1.26.45-2.3 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.62 1.59.23 2.77.11 3.06.74.8 1.19 1.84 1.19 3.1 0 4.45-2.7 5.42-5.27 5.71.42.36.79 1.06.79 2.14v3.16c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .7Z"/></svg></a>
       <button id="themeSwitch" aria-label="切换主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></g></svg></button>
     </div>
@@ -919,6 +928,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
         <button type="button" class="north" id="compass" title="回正方向" aria-label="回正方向"><span>N<br><b>▲</b></span></button>
         <div class="chip" id="chip"></div>
         <div class="tools">
+          <button type="button" id="distanceButton" hidden aria-pressed="false">测距</button>
           <button aria-label="放大" onclick="zoomBy(0.25)">＋</button
           ><button aria-label="缩小" onclick="zoomBy(-0.25)">−</button
           ><button aria-label="复位" onclick="zoomBy(0)">⌖</button>
@@ -992,6 +1002,7 @@ html.fading body,html.fading body :is(header,aside,button,section,nav,div,input,
   <script src="./js/batch.js"></script>
   <script src="./js/osm.js"></script>
   <script src="./js/ranges.js"></script>
+  <script src="./js/distance.js"></script>
   <script src="./js/framing.js"></script>
   <script src="./js/art.js"></script>
   <script src="./js/video.js"></script>
