@@ -333,5 +333,5 @@ const studioOSM = (() => {
       }
     };
   }
-  return {mount,change,applyPreset,snapshot,options:()=>'<div>OpenStreetMap · 现况 '+controls("out")+'<small> 开启会向 Overpass 节点发送区域范围，失败自动换源</small></div>'};
+  return {grid,mount,change,applyPreset,snapshot,options:()=>'<div>OpenStreetMap · 现况 '+controls("out")+'<small> 开启会向 Overpass 节点发送区域范围，失败自动换源</small></div>'};
 })();
