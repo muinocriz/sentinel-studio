@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.121.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.122.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.122.0 · 项目包附加校色 PNG
+
+项目 → 附加校色彩色 PNG 默认勾选，需先完成自动匀色并保持开启。v4 的 corrected/compare、collage、timelapse 分别保存双图、拼图、延时的基准与匹配结果，保留项目原片尺寸，不含 AI 或标注。清单 corrected 记录帧序号 i、scope、name、sha256。重新打开校验副本，仍用原片与映射编辑，避免二次校色。旧版请升级后打开。容量估算不含额外 PNG，超限可取消勾选。
 
 ## 0.121.0 · ALOS 本地追加（实验）
 

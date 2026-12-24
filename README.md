@@ -1,8 +1,12 @@
 # Sentinel Studio · 遥感历史图像工坊
 
-**v0.121.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.122.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
+
+## 0.122.0 · 项目包附加校色 PNG
+
+项目 → 附加校色彩色 PNG 默认勾选，需先完成自动匀色并保持开启。v4 的 corrected/compare、collage、timelapse 分别保存双图、拼图、延时的基准与匹配结果，保留项目原片尺寸，不含 AI 或标注。清单 corrected 记录帧序号 i、scope、name、sha256。重新打开校验副本，仍用原片与映射编辑，避免二次校色。旧版请升级后打开。容量估算不含额外 PNG，超限可取消勾选。
 
 ## 0.121.0 · ALOS 本地追加（实验）
 

@@ -167,7 +167,7 @@ async function openProjectZip(file){
       n>0&&n<=96&&c+46+n+extraCD+commentCD<=size);
     check(i===0?localOffset===0:localOffset>=minNext&&localOffset-minNext<=65535);
     const name=decode.decode(new Uint8Array(table.buffer,c+46,n));
-    check(/^(project\.json|frames\/(?:\d+\.img|\d{8}(?:_\d+)?\.(?:jpg|png))|nir\/\d+\.bin|data\/\d+\.(?:bin|png))$/.test(name)&&!files.has(name));
+    check(/^(project\.json|frames\/(?:\d+\.img|\d{8}(?:_\d+)?\.(?:jpg|png))|corrected\/(?:compare|collage|timelapse)\/\d{8}(?:_\d+)?\.png|nir\/\d+\.bin|data\/\d+\.(?:bin|png))$/.test(name)&&!files.has(name));
     const endMin=localOffset+30+n+length;
     check(endMin<=offset);
     const entry={name,n,length,localOffset,nextOffset:offset,crc:table.getUint32(c+16,true)};

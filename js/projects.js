@@ -313,12 +313,37 @@ function packFilename(value) {
   if (new TextEncoder().encode(name).length>255) throw Error("文件名过长，请缩短后再导出");
   return name;
 }
+const correctedFolders=['','compare','collage','timelapse'];
+function correctedPath(scope,file){
+  return 'corrected/'+correctedFolders[scope]+'/'+file.slice(7).replace(/\.jpg$/,'.png');
+}
+async function correctedPNG(blob,lut,active){
+  const bmp=await createImageBitmap(blob);
+  let canvas;
+  try{
+    if(lut)canvas=await balancedCanvas(bmp,lut,active);
+    else{
+      canvas=document.createElement('canvas');
+      canvas.width=bmp.width;canvas.height=bmp.height;
+      canvas.getContext('2d').drawImage(bmp,0,0);
+    }
+    if(!active())return null;
+    return await new Promise((resolve,reject)=>canvas.toBlob(
+      png=>png?resolve(png):reject(Error('校色 PNG 生成失败，请减少影像或关闭附加校色图')),'image/png'));
+  }finally{
+    bmp.close();
+    if(canvas)canvas.width=0;
+  }
+}
 async function exportPack(active,filename=packFilename(defaultPackStem())) {
   const note=$("packNote");
   const counts = new Map();
   const s = snapshot(),
     writer = projectWriter(),
     sources = frames.slice();
+  const copies=$('packRGB')?.checked!==false?s.balance.filter(r=>r.enabled):[];
+  const plans=copies.map(r=>({...r,luts:new Map(r.tables)}));
+  const corrected=[];
   if(sources.length>2000)throw Error("项目包最多支持 2000 帧");
   for (const [i, f] of s.frames.entries()) {
     if(!active()) return;
@@ -337,6 +362,16 @@ async function exportPack(active,filename=packFilename(defaultPackStem())) {
       const name='nir/'+i+'.bin';
       f.nirFile={name,sha256:await writer.add(name,sources[i].nir)};
     }
+    for(const plan of plans){
+      const lut=plan.luts.get(i);
+      if(!lut&&plan.ref!==i)continue;
+      if(!active())return;
+      if(note)note.textContent='生成校色 PNG · '+modes[plan.scope]+' · '+f.date;
+      const png=await correctedPNG(blob,lut?.map(v=>v*plan.strength),active);
+      if(!png||!active())return;
+      const name=correctedPath(plan.scope,f.file);
+      corrected.push({i,scope:plan.scope,name,sha256:await writer.add(name,png)});
+    }
     delete f.url;
     delete f.key;
 
@@ -348,7 +383,8 @@ async function exportPack(active,filename=packFilename(defaultPackStem())) {
   s.balance=extra.balance;
   s.groups=extra.groups;
   s.level=level;
-  s.schemaVersion=s.frames.some(f=>f.nirFile)?4:3;
+  if(corrected.length)s.corrected=corrected;
+  s.schemaVersion=corrected.length||s.frames.some(f=>f.nirFile)?4:3;
   for(const [i,{item,blob}] of extra.data.entries()){
     if(!active())return;
     if(note)note.textContent='校验附加文件 '+(i+1)+' / '+extra.data.length;
@@ -361,7 +397,7 @@ async function exportPack(active,filename=packFilename(defaultPackStem())) {
   if(note) note.textContent="正在生成 ZIP…";
   const archive=writer.finish();
   if(!active()) return;
-  return s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · "+download(
+  return s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · 校色 PNG "+corrected.length+" 张 · "+download(
     archive,
     filename,
   );
@@ -461,6 +497,21 @@ async function readPack(file,merging=false) {
       config = { ...c, city: places[c.city] ? c.city : CUSTOM_AREA, grid, title: config.title };
   }
   const extras=p.schemaVersion>=3?await restorePackAssets(p,list,config.grid,take):new Map();
+  if(p.schemaVersion===4&&p.corrected!==undefined){
+    packCheck(Array.isArray(p.corrected)&&p.corrected.length<=3*list.length);
+    const expected=new Set();
+    for(const r of p.balance)if(r.enabled){
+      for(const i of [r.ref,...r.tables.map(t=>t[0])])expected.add(correctedPath(r.scope,p.frames[i].file));
+    }
+    for(const {i,scope,name,sha256} of p.corrected){
+      packCheck(Number.isInteger(i)&&list[i]&&[1,2,3].includes(scope)&&
+        name===correctedPath(scope,p.frames[i].file)&&expected.delete(name));
+      const {bytes}=await take(name,sha256);
+      const dims=parseImageDimensions(bytes);
+      packCheck(frameExtension(bytes)==='png'&&dims?.[0]===list[i].w&&dims[1]===list[i].h);
+    }
+    packCheck(!expected.size);
+  }
   if(files.size)throw Error('存在未声明的归档内容');
   return {list,config,state:p,extras};
 }
@@ -658,7 +709,7 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>追加 JAXA ALOS · 实验<input id="alosZip" type="file" multiple accept=".zip"></label><small>先打开有网格的项目。每个 ORI ZIP 含 HDR 与四张 TIFF。同日同轨一起选择，按项目范围自动裁剪拼接。仅地理对齐，缺口透明。保留原 ZIP 供重新处理。</small><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small>',
+    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>追加 JAXA ALOS · 实验<input id="alosZip" type="file" multiple accept=".zip"></label><small>先打开有网格的项目。每个 ORI ZIP 含 HDR 与四张 TIFF。同日同轨一起选择，按项目范围自动裁剪拼接。仅地理对齐，缺口透明。保留原 ZIP 供重新处理。</small><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label><input type="checkbox" id="packRGB" checked> 附加校色彩色 PNG（含基准帧）</label><small>先执行自动匀色并保持开启。按双图、拼图、延时分别写入 corrected/，使用原片尺寸，不含 AI、标题和叠加。含校色图或 ALOS 近红外时请用 0.122.0 或更新版本打开。</small><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small>',
     "导出项目包",
     () => {
       const input=$("packName");
@@ -697,13 +748,14 @@ async function project() {
       const a=await estimatePackSizes(list,tier,include,active);
       if(!active())return;
       const base=list.reduce((n,f)=>n+(f.blob?.size||0)+(f.nir?.size||0),0);
+      const count=$('packRGB').checked?a.balance.filter(r=>r.enabled).reduce((n,r)=>n+r.tables.length+1,0):0;
       const s=a.sizes,total=base+s.tables+s.samples+s.masks+s.ai;
       size.textContent=packDescription(a,list.length)+'。原片 '+(list.some(f=>!f.blob)?'样例待读取':format(base))+
         ' · 映射 '+format(s.tables)+' · 采样 '+format(s.samples)+' · 掩膜 '+(a.masksEstimated?'约 ':'')+format(s.masks)+
-        ' · AI '+format(s.ai)+' · 预计 '+format(total)+'（不含清单和 ZIP 目录）'+(total>=packLimit?'，超限，请降低档位':'');
+        ' · AI '+format(s.ai)+' · 校色 PNG '+count+' 张 · 预计 '+format(total)+'（不含校色 PNG、清单和 ZIP 目录）'+(total>=packLimit?'，超限，请降低档位':'');
     }catch(e){if(active())size.textContent='统计失败 · '+e.message;}
   }
-  level.onchange=ai.onchange=estimate;
+  level.onchange=ai.onchange=$('packRGB').onchange=estimate;
   estimate();
   const files=$("files"), reopen=$("reopen"), recent=$("recent");
   reopen.disabled=true;
