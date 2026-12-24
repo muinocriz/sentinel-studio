@@ -140,18 +140,11 @@ self.onmessage=async ({data})=>{
       const selected=data.file ? {bytes:await data.file.arrayBuffer()} : await builtin(data.key,data.reference);
       const {bytes}=selected;
       const hash=selected.hash || await sha256(bytes);
-      try{
-        session=await ort.InferenceSession.create(bytes,{
-          executionProviders:['webgpu'],
-          graphOptimizationLevel:'all',
-          enableGraphCapture:true
-        });
-      }catch{
-        session=await ort.InferenceSession.create(bytes,{
-          executionProviders:['webgpu'],
-          graphOptimizationLevel:'all'
-        });
-      }
+      // predict() uses CPU tensors without external GPU buffers for graph capture.
+      session=await ort.InferenceSession.create(bytes,{
+        executionProviders:['webgpu'],
+        graphOptimizationLevel:'all'
+      });
       try{
         ort.env.webgpu?.device?.lost?.then(info=>{
           postMessage({deviceLost:info?.message||'GPU 设备丢失'});
