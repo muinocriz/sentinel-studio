@@ -3,7 +3,7 @@ const root = self.registration.scope,
   shellPrefix = "sentinel-studio:" + root,
   assetsPrefix = "sentinel-studio-assets:" + root,
   vendorPrefix = "sentinel-studio-vendor:" + root,
-  shellVersion = "0.120.0",
+  shellVersion = "0.121.0",
   assetsVersion = "v1",
   vendorVersion = "v1",
   shellCache = shellPrefix + shellVersion,
@@ -31,7 +31,7 @@ const shellPaths = toURLs([
     "osm", "ranges", "distance", "framing", "art",
     "video",
     "review",
-    "projects", "project-zip", "project-assets", "archive-worker",
+    "alos-worker", "projects", "project-zip", "project-assets", "archive-worker",
   ].map((name) => "js/" + name + ".js"),
 ]);
 

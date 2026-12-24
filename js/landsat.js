@@ -2,7 +2,8 @@
 const landsatAPI='https://planetarycomputer.microsoft.com/api';
 const landsatCatalog=landsatAPI+'/stac/v1/collections/landsat-c2-l2/items';
 const isLand=f=>/^L[45789]_C2_/.test(f?.id);
-const satelliteLabel=f=>isLand(f)?'Landsat '+f.id[1]:f.id.slice(0,3);
+const isAlos=f=>/^ALOS_/.test(f?.id);
+const satelliteLabel=f=>isAlos(f)?'ALOS AVNIR-2':isLand(f)?'Landsat '+f.id[1]:f.id.slice(0,3);
 const sceneName=t=>t.land?t.id:t.properties['s2:product_uri'].split('_')[5];
 function landRows(items){
   const passes=new Map();
@@ -103,6 +104,7 @@ async function landPixels(it,bounds,step,signal,mode){
 function imageryCredit(list){
   const sources=[];
   if(list.some(f=>f?.id?.startsWith('S2')))sources.push('Contains modified Copernicus Sentinel data');
+  if(list.some(isAlos))sources.push('ALOS AVNIR-2 · JAXA');
   if(list.some(isLand))sources.push('Landsat · USGS');
   if(list.some(f=>f?.id?.startsWith('LOC')))sources.push('本地影像');
   return sources.join(' / ')||'影像';

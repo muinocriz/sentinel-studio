@@ -136,6 +136,7 @@ function toggleBalance(){
 }
 async function balanceSample(i,policy,signal,stats){
   const f=frames[i],g=current.grid;
+  if(isAlos(f))policy='rgb';
   const scale=Math.min(1,Math.sqrt(78000/(f.w*f.h)));
   const w=Math.max(1,Math.floor(f.w*scale)),h=Math.max(1,Math.floor(f.h*scale));
   const sample={id:f.id,itemIds:f.itemIds,w,h};
@@ -239,7 +240,7 @@ function openBalance(){
   if(mode===0) return say('请在双图对比、拼图模式或延时视频中使用自动匀色');
   const scope=mode;
   const selected=[...new Set(scope===3 ? active() : layout())]
-    .filter(i=>i!==undefined && hasSource(frames[i]));
+    .filter(i=>i!==undefined && (hasSource(frames[i])||isAlos(frames[i])));
   const previous=balanceResults.get(scope);
   const options=selected.map(i=>'<option value="'+i+'" '+(i===now?'selected':'')+'>'+escapeHTML(date(i))+' · #'+(i+1)+'</option>').join('');
   processingDialog('自动匀色',
@@ -249,7 +250,7 @@ function openBalance(){
     (previous?'<p>'+escapeHTML(previous.summary)+' · 渲染累计 '+Math.round(previous.renderMs||0)+' ms（GPU '+(previous.gpu||0)+' 次，CPU '+(previous.cpu||0)+' 次）</p>':'')+
     '<label>匹配方法<select id="balanceMethod"><option>均值方差</option><option>直方图</option></select></label>'+
     '<label>强度<input type="range" min="0" max="100" value="60" id="strength" oninput="this.nextElementSibling.value=this.value+\'%\'"><output>60%</output></label>'+
-    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。单通道最多修正 18 级。当前模式随项目保存，标准包可携带已有采样。</p>'+
+    '<p>'+modes[scope]+' · 仅处理当前选中的 '+selected.length+' 张可用影像（含基准帧）。ALOS 仅用本地 RGB。单通道最多修正 18 级。当前模式随项目保存，标准包可携带已有采样。</p>'+
     (previous?'<button onclick="toggleBalance()">'+(previous.enabled?'查看原片':'恢复匀色')+'</button> <button onclick="clearModeBalance(mode);closeDlg();draw();say(\'已重置当前模式匀色\')">复位</button>':''),
     async(signal,status)=>{
       const ref=+$('balanceRef').value, strength=+$('strength').value/100;

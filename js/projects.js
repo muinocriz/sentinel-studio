@@ -96,7 +96,7 @@ function snapshot() {
     delay,
     cut,
     safe: $("guides").checked,
-    frames: frames.map(({ blob, ...f }, i) => ({
+    frames: frames.map(({ blob, nir, ...f }, i) => ({
       ...f,
       off: off.has(i),
       star: fav.has(i),
@@ -333,6 +333,10 @@ async function exportPack(active,filename=packFilename(defaultPackStem())) {
     counts.set(day, n);
     f.file = "frames/" + day + (n > 1 ? "_" + n : "") + "." + frameExtension(head);
     f.sha256 = await writer.add(f.file, blob, buf);
+    if(sources[i].nir){
+      const name='nir/'+i+'.bin';
+      f.nirFile={name,sha256:await writer.add(name,sources[i].nir)};
+    }
     delete f.url;
     delete f.key;
 
@@ -344,7 +348,7 @@ async function exportPack(active,filename=packFilename(defaultPackStem())) {
   s.balance=extra.balance;
   s.groups=extra.groups;
   s.level=level;
-  s.schemaVersion=3;
+  s.schemaVersion=s.frames.some(f=>f.nirFile)?4:3;
   for(const [i,{item,blob}] of extra.data.entries()){
     if(!active())return;
     if(note)note.textContent='校验附加文件 '+(i+1)+' / '+extra.data.length;
@@ -429,6 +433,15 @@ async function readPack(file,merging=false) {
     if(p.schemaVersion>=2&&!f.file.endsWith('.'+ext))throw Error('图片格式不匹配');
     list.push(await localFrame(blob.slice(0,blob.size,ext==='png'?'image/png':'image/jpeg'),f,bytes));
   }
+  if(p.schemaVersion===4)for(const [i,f] of p.frames.entries()){
+    if(!f.nirFile)continue;
+    const {name,sha256}=f.nirFile;
+    packCheck(isAlos(list[i])&&name==='nir/'+i+'.bin');
+    const size=list[i].w*list[i].h;
+    const {blob}=await take(name,sha256,size);
+    packCheck(blob.size===size);
+    list[i].nir=blob;
+  }
   config.title = String(p.title).slice(0, 64);
   const c = p.config;
   if (
@@ -447,7 +460,7 @@ async function readPack(file,merging=false) {
     if (JSON.stringify(grid) === JSON.stringify(c.grid))
       config = { ...c, city: places[c.city] ? c.city : CUSTOM_AREA, grid, title: config.title };
   }
-  const extras=p.schemaVersion===3?await restorePackAssets(p,list,config.grid,take):new Map();
+  const extras=p.schemaVersion>=3?await restorePackAssets(p,list,config.grid,take):new Map();
   if(files.size)throw Error('存在未声明的归档内容');
   return {list,config,state:p,extras};
 }
@@ -472,6 +485,40 @@ async function storeMergedProject(record,added,extras=new Map()) {
     }
   });
 }
+const alosWorkerURL=new URL('alos-worker.js',document.currentScript.src);
+async function importAlos(files){
+  if(!current?.grid)throw Error('请先打开带取景网格的遥感项目');
+  const minimum=$('alosMin').valueAsNumber;
+  if(!Number.isInteger(minimum)||minimum<0||minimum>100)throw Error('覆盖率请填写 0–100 的整数');
+  const worker=new Worker(alosWorkerURL),stopButton=$('stopAlos');
+  let result;
+  try{
+    result=await new Promise((resolve,reject)=>{
+      stopButton.hidden=false;
+      stopButton.disabled=false;
+      stopButton.onclick=()=>resolve(null);
+      worker.onerror=()=>reject(Error('ALOS 读取失败，请核对格式或减少文件数量'));
+      worker.onmessage=({data})=>{
+        if(data.progress)$('packNote').textContent=data.progress;
+        else if(data.error)reject(Error(data.error));
+        else resolve(data);
+      };
+      worker.postMessage({files,grid:current.grid,width:current.width,minimum});
+    });
+  }finally{
+    worker.terminate();
+    stopButton.hidden=true;
+    stopButton.onclick=null;
+  }
+  if(!result)return null;
+  const {list,errors}=result;
+  const detail=errors.slice(0,5).join('；');
+  if(!list.length)throw Error(detail||'没有可用影像');
+  if(errors.length&&!confirm('跳过 '+errors.length+' 项：'+detail+'。继续检查其余影像？'))return null;
+  const incoming={state:{},extras:new Map(),list:[],report:'ALOS 最低覆盖 '+Math.min(...list.map(f=>f.coverage)).toFixed(2)+'% · 跳过 '+errors.length+' 项 · '};
+  for(const f of list)incoming.list.push({...await localFrame(f.blob,f),nir:f.nir});
+  return appendValidated(null,incoming,current,[]);
+}
 async function mergePacks(files) {
   if(files.length<1 || files.length>2 || files.some(f=>!/[.]zip$/i.test(f.name)))
     throw Error("选择一个 ZIP 追加到当前项目，或两个 ZIP 另建项目");
@@ -484,6 +531,10 @@ async function mergePacks(files) {
   if(!base.grid || !incoming.config.grid) throw Error("缺少可验证的取景网格，请使用原始遥感项目包");
   if(!canAppendDownloads(incoming.config,base))
     throw Error("无法合并，请核对两个项目的取景网格、下载宽度、云量统计和存储格式。无网格的本地素材不支持合并。");
+  return appendValidated(first,incoming,base,files);
+}
+async function appendValidated(first,incoming,base,files){
+  const pair=!!first;
   const state=first?.state || snapshot();
   const prior=first?.list || frames.map((f,i)=>({...f,off:off.has(i),star:fav.has(i)}));
   const priorIds=new Set(prior.map(f=>f.id));
@@ -500,7 +551,7 @@ async function mergePacks(files) {
   }
   const list=[...combined.values()].sort((a,b)=>a.date.localeCompare(b.date));
   const count=list.length, fresh=count-priorIds.size;
-  const summary="新增 "+fresh+" 张 · 跳过重复 "+(prior.length+incoming.list.length-count)+" 张 · 共 "+count+" 张";
+  const summary=(incoming.report||"")+"新增 "+fresh+" 张 · 跳过重复 "+(prior.length+incoming.list.length-count)+" 张 · 共 "+count+" 张";
   const title=pair ? (base.title.slice(0,56)+" · 合并") : state.title;
   if(!pair && !fresh) return {title,count,summary,saved:!frames.some(f=>f.temporary)};
   const limit=list.reduce((n,f)=>n+f.blob.size,0)>packLimit || count>2000;
@@ -521,7 +572,7 @@ async function mergePacks(files) {
     mode:[0,1,2,3].includes(state.mode)?state.mode:0,safe:!!state.safe,
     delay:[250,500,900,1500].includes(state.delay)?state.delay:900,
     cut:Number.isFinite(state.cut)?Math.max(0,Math.min(100,state.cut)):50,
-    frames:list.map(({blob,...meta})=>meta)};
+    frames:list.map(({blob,nir,...meta})=>meta)};
   record.balance=remapBalances(state.balance,prior,list);
   const occupied=new Set(record.balance.map(r=>r.scope));
   record.balance.push(...remapBalances(incoming.state.balance,incoming.list,list).filter(r=>!occupied.has(r.scope)));
@@ -607,7 +658,7 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small>',
+    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><label>追加 JAXA ALOS · 实验<input id="alosZip" type="file" multiple accept=".zip"></label><small>先打开有网格的项目。每个 ORI ZIP 含 HDR 与四张 TIFF。同日同轨一起选择，按项目范围自动裁剪拼接。仅地理对齐，缺口透明。保留原 ZIP 供重新处理。</small><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small>',
     "导出项目包",
     () => {
       const input=$("packName");
@@ -645,7 +696,7 @@ async function project() {
       size.textContent='统计归档内容…';
       const a=await estimatePackSizes(list,tier,include,active);
       if(!active())return;
-      const base=list.reduce((n,f)=>n+(f.blob?.size||0),0);
+      const base=list.reduce((n,f)=>n+(f.blob?.size||0)+(f.nir?.size||0),0);
       const s=a.sizes,total=base+s.tables+s.samples+s.masks+s.ai;
       size.textContent=packDescription(a,list.length)+'。原片 '+(list.some(f=>!f.blob)?'样例待读取':format(base))+
         ' · 映射 '+format(s.tables)+' · 采样 '+format(s.samples)+' · 掩膜 '+(a.masksEstimated?'约 ':'')+format(s.masks)+
@@ -665,8 +716,8 @@ async function project() {
       const result=await fn(task.active);
       if(!task.active()) return;
       if(verb && result===null){
-        task.finish("已取消合并，原项目未更改");
-        msg.textContent="可重新选择项目包";
+        task.finish("已取消，原项目未更改");
+        msg.textContent="可重新选择文件";
         return;
       }
       if(verb){
@@ -690,6 +741,11 @@ async function project() {
       if(task.active()) reopen.disabled=!recent.options.length;
     }
   }
+  $("alosZip").onchange=e=>{
+    const files=Array.from(e.target.files);
+    e.target.value="";
+    if(files.length)run(()=>importAlos(files),"已追加");
+  };
   const picker=$("mergePacksInput");
   picker.onchange=()=>{
     const chosen=[...picker.files];

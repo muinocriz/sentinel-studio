@@ -177,7 +177,7 @@ async function restorePackAssets(p,list,g,take){
       indices.add(pair[0]);
       const bytes=await bin(pair[1],1024);
       packCheck(bytes.byteLength===1024);
-      const lut=new Float32Array(bytes.buffer,bytes.byteOffset,256);
+      const lut=new Float32Array(bytes.slice().buffer);
       packCheck(lut.length===256&&lut.every(v=>Number.isFinite(v)&&Math.abs(v)<=18));
       pair[1]=lut;
     }

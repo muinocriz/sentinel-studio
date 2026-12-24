@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.120.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.121.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.121.0 · ALOS 本地追加（实验）
+
+项目 → 追加 JAXA ALOS。每个 ZIP 需一景 AVNIR-2 OORIRFU 的 HDR 和 01–04 单波段 TIFF。可多选同日同轨拼接，读取时可停止，核对后追加。alos-worker.js 按现有网格生成拉伸后的 RGB PNG，自动匀色使用本地 RGB。项目包 v4 的 nir/序号.bin 保存同网格 B4 单字节 DN，使用帧 nirFile 校验。不含整景或本地 NDVI，保留原 ZIP。仅地理对齐。
 
 ## 0.120.0 · 测量标注叠加
 

@@ -1,8 +1,12 @@
 # Sentinel Studio · 遥感历史图像工坊
 
-**v0.120.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.121.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
+
+## 0.121.0 · ALOS 本地追加（实验）
+
+项目 → 追加 JAXA ALOS。每个 ZIP 需一景 AVNIR-2 OORIRFU 的 HDR 和 01–04 单波段 TIFF。可多选同日同轨拼接，读取时可停止，核对后追加。alos-worker.js 按现有网格生成拉伸后的 RGB PNG，自动匀色使用本地 RGB。项目包 v4 的 nir/序号.bin 保存同网格 B4 单字节 DN，使用帧 nirFile 校验。不含整景或本地 NDVI，保留原 ZIP。仅地理对齐。
 
 ## 0.120.0 · 测量标注叠加
 

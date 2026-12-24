@@ -167,7 +167,7 @@ async function openProjectZip(file){
       n>0&&n<=96&&c+46+n+extraCD+commentCD<=size);
     check(i===0?localOffset===0:localOffset>=minNext&&localOffset-minNext<=65535);
     const name=decode.decode(new Uint8Array(table.buffer,c+46,n));
-    check(/^(project\.json|frames\/(?:\d+\.img|\d{8}(?:_\d+)?\.(?:jpg|png))|data\/\d+\.(?:bin|png))$/.test(name)&&!files.has(name));
+    check(/^(project\.json|frames\/(?:\d+\.img|\d{8}(?:_\d+)?\.(?:jpg|png))|nir\/\d+\.bin|data\/\d+\.(?:bin|png))$/.test(name)&&!files.has(name));
     const endMin=localOffset+30+n+length;
     check(endMin<=offset);
     const entry={name,n,length,localOffset,nextOffset:offset,crc:table.getUint32(c+16,true)};
@@ -200,6 +200,6 @@ async function openProjectZip(file){
     return {bytes,blob:file.slice(entry.localOffset+dataOffset,entry.nextOffset)};
   }
   const p=JSON.parse(decode.decode((await take('project.json')).bytes));
-  check([1,2,3].includes(p.schemaVersion)&&Array.isArray(p.frames)&&p.frames.length&&p.frames.length<=2000);
+  check([1,2,3,4].includes(p.schemaVersion)&&Array.isArray(p.frames)&&p.frames.length&&p.frames.length<=2000);
   return {p,take,files};
 }
