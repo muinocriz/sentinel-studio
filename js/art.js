@@ -468,7 +468,7 @@ async function output() {
     : '<label>卷帘方向<select id="direction"><option>从左到右</option><option>从右到左</option><option>从上到下</option><option>从下到上</option></select></label>';
   modal(
     "导出 · " + modes[mode],
-    `<label>标题<input id="headline" maxlength="80"></label><div class="row">${stillControls()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${isGrid ? "30 fps · 按日期均分前 2 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐拼图后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small>`,
+    `<div class="exportGrid"><div><label>标题<input id="headline" maxlength="80"></label><div class="row">${stillControls()}${mode === 1 ? '<label>排列<select id="split"><option value="h">左右</option><option value="v">上下</option></select></label>' : ""}<label>格式<select id="format"><option>PNG</option><option>JPG</option><option>图文 ZIP</option>${videoOptions}</select></label></div><div id="motion" hidden>${motionControl}<button type="button" id="replay">重播</button> <small>3 秒 · ${isGrid ? "30 fps · 按日期均分前 2 秒，拼图 1 秒" : "单程 · 预览 30 fps · 导出 60 fps"}</small></div>${exportLayers()}<small role="status" id="fontState"></small></div><div><div id="preview" style="text-align:center"></div><label>图注<textarea id="caption" rows="2" style="display:block;width:100%"></textarea></label><small id="result">${indices.includes(undefined) ? "静态图保留空位，请补齐拼图后导出视频。" : ""}按所选画幅等比留边。图文包包含 PNG 和 Markdown。</small></div></div>`,
     "下载作品",
     async () => {
       if(!outputBudget(true)) return;
@@ -592,7 +592,7 @@ async function output() {
         };
         animation();
       }
-      c.style = "max-height:32vh;max-width:100%";
+
       box.replaceChildren(c);
     } catch (e) {
       clip?.dispose?.();
