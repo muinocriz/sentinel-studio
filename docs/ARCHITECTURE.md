@@ -2,6 +2,10 @@
 
 [算法、阈值与示例](ALGORITHMS.md) · 每月优选在 js/catalog.js 处理，实际覆盖率由 js/tiles.js 在拼接时判断。
 
+## 0.123.0 · ALOS 文件夹批量追加
+
+projects.js 按目录和产品分组并管理勾选。alos-worker.js 逐景读取 File 数组或解压 ZIP，汇入原地理定位与拼接流程。
+
 ## 0.122.0 · 项目包附加校色 PNG
 
 项目 → 附加校色彩色 PNG 默认勾选，需先完成自动匀色并保持开启。v4 的 corrected/compare、collage、timelapse 分别保存双图、拼图、延时的基准与匹配结果，保留项目原片尺寸，不含 AI 或标注。清单 corrected 记录帧序号 i、scope、name、sha256。重新打开校验副本，仍用原片与映射编辑，避免二次校色。旧版请升级后打开。容量估算不含额外 PNG，超限可取消勾选。

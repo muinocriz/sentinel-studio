@@ -1,6 +1,10 @@
 # 开发进度与待办
 
-当前应用 **0.122.2**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+当前应用 **0.123.0**，早期历史基准 [d4052b2](https://github.com/muinocriz/sentinel-studio/commit/d4052b23c32f455fe1e15ad2e9a75b07e2ea0c27)。下表记录代码交付范围。逐版变化见[更新日志](../CHANGELOG.md)，问题处理见[问题记录](ISSUES.md)，验收见[QA](QA.md)。
+
+## 0.123.0 · ALOS 文件夹批量追加
+
+项目 → 追加 JAXA ALOS。可同时拖入多个景文件夹，或选择父目录递归扫描。也可单独多选 ZIP 加入同一列表。目录内按路径与产品编号配对 HDR 和 01–04 波段，缺件或冲突项不可选。勾选后核对，确认追加到带网格的当前项目。同日同轨请一起选，保留原始文件。
 
 ## 0.122.2 · 作品导出布局
 

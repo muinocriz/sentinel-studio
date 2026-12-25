@@ -75,21 +75,28 @@ async function run({files,grid:g,width,minimum}){
   for(const [i,file] of files.entries()){
     postMessage({progress:'读取 ALOS '+(i+1)+' / '+files.length});
     try{
-      if(file.size>512*1024**2)throw Error('单景 ZIP 超过 512 MiB');
-      const parts=[],pattern=/^(HDR|IMG-0[1-4])-(ALAV2A\d{9})-OORIRFU_\d{3}(?:\.tiff?)?$/i;
-      let total=0,id;
-      const entries=fflate.unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:e=>{
-        if(!pattern.test(e.name.split('/').pop()))return false;
-        if((total+=e.originalSize)>480*1024**2)throw Error('解压数据过大');
-        return true;
-      }});
-      for(const [name,data] of Object.entries(entries)){
-        const [,type,scene]=pattern.exec(name.split('/').pop());
-        const k=type.toUpperCase()==='HDR'?0:Number(type.at(-1));
-        if((id&&id!==scene)||parts[k])throw Error('每个 ZIP 限一景');
-        id=scene;parts[k]=data;
+      const parts=[];
+      let id=file.id;
+      if(file.parts){
+        if(file.parts.reduce((sum,f)=>sum+f.size,0)>480*1024**2)throw Error('单景数据过大');
+        for(const f of file.parts)parts.push(new Uint8Array(await f.arrayBuffer()));
+      }else{
+        if(file.size>512*1024**2)throw Error('单景 ZIP 超过 512 MiB');
+        const pattern=/^(HDR|IMG-0[1-4])-(ALAV2A\d{9})-OORIRFU_\d{3}(?:\.tiff?)?$/i;
+        let total=0;
+        const entries=fflate.unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:e=>{
+          if(!pattern.test(e.name.split('/').pop()))return false;
+          if((total+=e.originalSize)>480*1024**2)throw Error('解压数据过大');
+          return true;
+        }});
+        for(const [name,data] of Object.entries(entries)){
+          const [,type,scene]=pattern.exec(name.split('/').pop());
+          const k=type.toUpperCase()==='HDR'?0:Number(type.at(-1));
+          if((id&&id!==scene.toUpperCase())||parts[k])throw Error('每个 ZIP 限一景');
+          id=scene.toUpperCase();parts[k]=data;
+        }
+        if(!parts[0]||![1,2,3,4].every(k=>parts[k]))throw Error('请选择含 HDR 和四波段的 AVNIR-2 ORI ZIP');
       }
-      if(!parts[0]||![1,2,3,4].every(k=>parts[k]))throw Error('请选择含 HDR 和四波段的 AVNIR-2 ORI ZIP');
       const scene=await readScene(parts,id,g,w,h);
       if(!scene)throw Error('与项目无交集');
       const key=scene.date+'_'+id.slice(0,-4);
@@ -98,7 +105,7 @@ async function run({files,grid:g,width,minimum}){
         groups.set(key,{date:scene.date,ids:[],pixels:new Uint8ClampedArray(w*h*4)});
       }
       const group=groups.get(key),p=scene.pixels,q=group.pixels;
-      if(group.ids.includes(id))continue;
+      if(group.ids.includes(id)){errors.push(file.name+' · 重复景');continue;}
       group.ids.push(id);
       for(let j=0;j<p.length;j+=4)if(!q[j+3]&&p[j+3]&&(p[j]||p[j+1]||p[j+2]))q.set(p.subarray(j,j+4),j);
     }catch(e){errors.push(file.name+' · '+e.message);}

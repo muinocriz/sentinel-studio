@@ -1,8 +1,12 @@
 # Sentinel Studio · 遥感历史图像工坊
 
-**v0.122.2** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.123.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
+
+## 0.123.0 · ALOS 文件夹批量追加
+
+项目 → 追加 JAXA ALOS。可同时拖入多个景文件夹，或选择父目录递归扫描。也可单独多选 ZIP 加入同一列表。目录内按路径与产品编号配对 HDR 和 01–04 波段，缺件或冲突项不可选。勾选后核对，确认追加到带网格的当前项目。同日同轨请一起选，保留原始文件。
 
 ## 0.122.0 · 项目包附加校色 PNG
 
