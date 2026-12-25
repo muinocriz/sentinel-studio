@@ -223,7 +223,7 @@ async function openDownloads(list, config, append) {
     );
     for (const f of list) if (!combined.has(f.id)) combined.set(f.id, f);
     list = [...combined.values()];
-    config.title = current.title;
+    config.title = config.title || current.title;
     prior = frames;
   } else useProject(crypto.randomUUID());
   if (!prior) design = {};
@@ -292,9 +292,32 @@ function parseImageDimensions(bytes) {
   }
   return null;
 }
+function renameCurrentArea(title) {
+  current.title=title || "自定义区域";
+  if(draft.grid && JSON.stringify(draft.grid)===JSON.stringify(current.grid) &&
+     areaPreset(draft)===CUSTOM_AREA) draft.title=current.title;
+  document.querySelector("h1").textContent=current.title;
+  scheduleSave();
+  draw();
+}
+$("renameArea").onclick=()=>{
+  modal("重命名兴趣区域",'<label>区域名称<input id="newAreaTitle" maxlength="64" placeholder="留空显示自定义区域"></label>',"应用",()=>{
+    renameCurrentArea($("newAreaTitle").value.trim());
+    closeDlg();
+    say("区域名称已更新");
+  });
+  const field=$("newAreaTitle");
+  field.value=areaTitle(current);
+  field.select();
+  field.onkeydown=e=>{
+    if(e.key==="Enter" && !e.isComposing){e.preventDefault();$("ok").click();}
+  };
+};
 function defaultPackStem() {
   let region="自定义区域";
-  if (current?.grid) {
+  if(current?.grid && areaPreset(current)===CUSTOM_AREA) {
+    region=areaTitle(current).replace(/[<>:"/\\|?*\x00-\x1f]/g,"_") || region;
+  } else if (current?.grid) {
     try {
       const city=Object.keys(places).map(Number).find(id=>
         areaPreset({city:id,grid:current.grid})===id);
@@ -335,12 +358,16 @@ async function correctedPNG(blob,lut,active){
     if(canvas)canvas.width=0;
   }
 }
-async function exportPack(active,filename=packFilename(defaultPackStem())) {
+async function exportPack(active,filename=packFilename(defaultPackStem()),newTitle="") {
   const note=$("packNote");
   const counts = new Map();
   const s = snapshot(),
     writer = projectWriter(),
     sources = frames.slice();
+  if(newTitle) {
+    s.title=newTitle;
+    s.config={...s.config,title:newTitle};
+  }
   const copies=$('packRGB')?.checked!==false?s.balance.filter(r=>r.enabled):[];
   const plans=copies.map(r=>({...r,luts:new Map(r.tables)}));
   const corrected=[];
@@ -397,10 +424,12 @@ async function exportPack(active,filename=packFilename(defaultPackStem())) {
   if(note) note.textContent="正在生成 ZIP…";
   const archive=writer.finish();
   if(!active()) return;
-  return s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · 校色 PNG "+corrected.length+" 张 · "+download(
+  const result=s.frames.length+" 张影像 · "+packDescription(extra,sources.length)+" · 校色 PNG "+corrected.length+" 张 · "+download(
     archive,
     filename,
   );
+  if(newTitle) renameCurrentArea(newTitle);
+  return result;
 }
 async function localFrame(blob, f, knownBytes = null) {
   let dims = knownBytes ? parseImageDimensions(knownBytes) : null;
@@ -833,7 +862,7 @@ async function project() {
           <button type="button" aria-controls="projectPane4" aria-pressed="false">追加 JAXA</button>
         </nav>
         <div id="projectBody">
-          <div id="projectPane0"><h3>导出项目包</h3><small>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</small><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label><input type="checkbox" id="packRGB" checked> 附加校色彩色 PNG（含基准帧）</label><details><summary>校色图说明</summary><small>先执行自动匀色并保持开启。按双图、拼图、延时分别写入 corrected/，使用原片尺寸，不含 AI、标题和叠加。含校色图或 ALOS 近红外时请用 0.122.0 或更新版本打开。</small></details><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small></div>
+          <div id="projectPane0"><h3>导出项目包</h3><small>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</small><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label><input type="checkbox" id="packRGB" checked> 附加校色彩色 PNG（含基准帧）</label><details><summary>校色图说明</summary><small>先执行自动匀色并保持开启。按双图、拼图、延时分别写入 corrected/，使用原片尺寸，不含 AI、标题和叠加。含校色图或 ALOS 近红外时请用 0.122.0 或更新版本打开。</small></details><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><div id="syncAreaRow" hidden><label><input type="checkbox" checked id="syncArea"> 同步更新区域名，去掉末尾日期</label></div><small id="packHint" role="status">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small></div>
           <div id="projectPane1" hidden><h3>最近项目</h3><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button></div>
           <div id="projectPane2" hidden><h3>导入项目或图片</h3><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p></div>
           <div id="projectPane3" hidden><h3>合并项目包</h3><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small></div>
@@ -849,7 +878,10 @@ async function project() {
       if (page===4) return reviewAlos();
       const input=$("packName");
       let filename;
-      try { filename=packFilename(input.value); }
+      try {
+        filename=packFilename(input.value);
+        if(exportTitle().length>64) throw Error("区域名称最多 64 个字符，请缩短文件名或取消同步");
+      }
       catch(error) {
         input.focus();
         input.setCustomValidity(error.message);
@@ -857,15 +889,28 @@ async function project() {
         return;
       }
       input.value=filename.slice(0,-4);
-      return run(active=>exportPack(active,filename));
+      return run(active=>exportPack(active,filename,exportTitle()));
     },
   );
   const input=$("packName"), initialName=defaultPackStem();
   input.value=initialName;
-  input.oninput=()=>input.setCustomValidity("");
+  const custom=!!current?.grid && areaPreset(current)===CUSTOM_AREA;
+  $("syncAreaRow").hidden=!custom;
+  function exportTitle(){
+    const stem=input.value.trim().replace(/(\.zip\s*)+$/i,"").trim();
+    if(!custom || !$("syncArea").checked || stem===initialName) return "";
+    return stem.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/,"").trim() || "自定义区域";
+  }
+  function showPackTitle(){
+    input.setCustomValidity("");
+    if(custom) $("packHint").textContent="重新导入后显示「"+
+      (exportTitle() || document.querySelector("h1").textContent)+"」";
+  }
+  input.oninput=$("syncArea").onchange=showPackTitle;
+  showPackTitle();
   $("resetPackName").onclick=()=>{
     input.value=initialName;
-    input.setCustomValidity("");
+    showPackTitle();
     input.focus();
   };
   const msg = $("packNote");

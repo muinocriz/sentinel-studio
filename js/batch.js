@@ -38,6 +38,7 @@ function showFrames(list, config) {
     config.title === places[config.city]?.[0] + "附近 · 自定义";
   const title = (!staleTitle && config.title) ||
     (city === CUSTOM_AREA ? "自定义区域" : places[city][0] + "附近 · 自定义");
+  $("renameArea").hidden = !config.grid || city!==CUSTOM_AREA;
   document.querySelector("h1").textContent = title;
   document.querySelector("h1 + small").textContent = config.grid
     ? config.grid.w / 1000 + " × " + config.grid.h / 1000 + " km"
@@ -394,7 +395,7 @@ function renderPendingDownloads() {
   finish.hidden=false;
   finish.textContent="载入已下载影像（"+list.length+" 张）";
   const grid=config.grid;
-  const description=(places[areaPreset(config)]?.[0] || "自定义区域")+" · "+grid.w/1000+" × "+grid.h/1000+" km · "+config.width+" px";
+  const description=(areaTitle(config) || places[areaPreset(config)]?.[0] || "自定义区域")+" · "+grid.w/1000+" × "+grid.h/1000+" km · "+config.width+" px";
   const note=$("taskNote");
   note.hidden=false;
   note.textContent="待载入："+description+(current && !compatible?" · 范围或处理设置不同，仅可新建项目":"");
