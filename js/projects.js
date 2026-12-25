@@ -537,16 +537,16 @@ async function storeMergedProject(record,added,extras=new Map()) {
   });
 }
 const alosWorkerURL=new URL('alos-worker.js',document.currentScript.src);
-function bindAlosPicker(run){
+function bindAlosPicker(run,onChange){
   const zone=$('alosDrop'), rows=$('alosRows'), note=$('alosStatus');
-  const submit=$('alosReview'), folder=$('alosFolder'), clear=$('alosClear');
+  const folder=$('alosFolder'), clear=$('alosClear');
   const queue=[];
   const pattern=/^(HDR|IMG-0[1-4])-(ALAV2A\d{9}-OORIRFU_\d{3})(?:\.tiff?)?$/i;
   const labels=['HDR','01','02','03','04'];
   let scanning=false;
   function update(){
     const count=queue.filter(row=>row.box.checked).length;
-    submit.disabled=!count;
+    onChange(count);
     clear.disabled=!queue.length;
     note.textContent='已选 '+count+' 项 · 不完整或冲突 '+queue.filter(row=>row.box.disabled).length+' 项';
   }
@@ -589,11 +589,11 @@ function bindAlosPicker(run){
   if(!('webkitdirectory' in folder))folder.parentElement.hidden=true;
   clear.onclick=()=>{queue.length=0;rows.replaceChildren();update()};
   $('dlg').addEventListener('close',()=>{queue.length=0;rows.replaceChildren()},{once:true});
-  submit.onclick=()=>run(()=>importAlos(queue.filter(r=>r.box.checked).map(r=>r.source)),'已追加');
+  const review=()=>run(()=>importAlos(queue.filter(r=>r.box.checked).map(r=>r.source)),'已追加');
   zone.ondragover=e=>e.preventDefault();
   zone.ondrop=async e=>{
     e.preventDefault();
-    if(scanning||$('ok').disabled)return;
+    if(scanning||$('projectMenu').firstElementChild.disabled)return;
     const roots=Array.from(e.dataTransfer.items,item=>item.webkitGetAsEntry?.());
     if(!roots.length||roots.some(r=>!r)){
       note.textContent='无法读取拖入目录，请选择父目录或 ZIP';return;
@@ -646,6 +646,7 @@ function bindAlosPicker(run){
     }
   };
   update();
+  return review;
 }
 async function importAlos(files){
   if(!current?.grid)throw Error('请先打开带取景网格的遥感项目');
@@ -823,9 +824,29 @@ async function importFiles(input) {
 async function project() {
   modal(
     "项目与归档",
-    '<p>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</p><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button><button id="reopen">打开选中项目</button><div class="rule"></div><section id="alosDrop" style="border:1px dashed currentColor;border-radius:12px;padding:12px"><strong>批量追加 JAXA ALOS · 实验</strong><p>将多个景文件夹一起拖到这里，或选择父目录递归扫描。</p><label>选择文件夹<input id="alosFolder" type="file" webkitdirectory multiple></label><label>添加 ZIP<input id="alosZip" type="file" multiple accept=".zip"></label><small>先打开带网格的项目。每景需 ORI 的 HDR 和 01–04 TIFF，ZIP 每包一景。同日同轨请一起勾选。按项目范围裁剪拼接，仅地理对齐，缺口透明。文件仅在本机读取，请保留原件。</small><div id="alosRows" style="max-height:26vh;overflow:auto;overflow-wrap:anywhere"></div><p id="alosStatus" role="status" style="max-height:16vh;overflow:auto;overflow-wrap:anywhere"></p><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><button type="button" id="alosClear">清空列表</button> <button type="button" class="pri" id="alosReview">核对所选影像</button></section><div class="rule"></div><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small><div class="rule"></div><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p><div class="rule"></div><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label><input type="checkbox" id="packRGB" checked> 附加校色彩色 PNG（含基准帧）</label><small>先执行自动匀色并保持开启。按双图、拼图、延时分别写入 corrected/，使用原片尺寸，不含 AI、标题和叠加。含校色图或 ALOS 近红外时请用 0.122.0 或更新版本打开。</small><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="note" id="packNote">请核对归档内容。</div><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small>',
+    `<div class="projectGrid">
+        <nav id="projectMenu" aria-label="项目操作">
+          <button type="button" aria-controls="projectPane0" aria-pressed="true">导出项目包</button>
+          <button type="button" aria-controls="projectPane1" aria-pressed="false">最近项目</button>
+          <button type="button" aria-controls="projectPane2" aria-pressed="false">导入项目或图片</button>
+          <button type="button" aria-controls="projectPane3" aria-pressed="false">合并项目包</button>
+          <button type="button" aria-controls="projectPane4" aria-pressed="false">追加 JAXA</button>
+        </nav>
+        <div id="projectBody">
+          <div id="projectPane0"><h3>导出项目包</h3><small>本机自动保存。所有档位均包含原片、选片、播放设置及已有匀色映射。</small><label>项目包内容<select id="packLevel"><option value="light">轻量 · 原片与匀色映射</option><option selected value="standard">标准 · 增加已有采样</option><option value="full">完整 · 再加已有分类掩膜和全部 AI 版本</option></select></label><label><input type="checkbox" id="packRGB" checked> 附加校色彩色 PNG（含基准帧）</label><details><summary>校色图说明</summary><small>先执行自动匀色并保持开启。按双图、拼图、延时分别写入 corrected/，使用原片尺寸，不含 AI、标题和叠加。含校色图或 ALOS 近红外时请用 0.122.0 或更新版本打开。</small></details><label id="packAIWrap"><input type="checkbox" id="packAI"> 包含 AI 版本和对照图</label><small>只收录已有数据。切换基准需要对应采样，精准补取仍可能联网。单包须小于 2 GiB。</small><p id="packSize" role="status"></p><div class="packNameRow"><label for="packName">文件名</label><button type="button" id="resetPackName">恢复默认</button></div><div class="packNameRow"><input id="packName" autocomplete="off" aria-describedby="packHint"><span>.zip</span></div><small id="packHint">按取景中心和首张影像日期预填，无法确认城市时使用自定义区域。</small></div>
+          <div id="projectPane1" hidden><h3>最近项目</h3><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button></div>
+          <div id="projectPane2" hidden><h3>导入项目或图片</h3><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p></div>
+          <div id="projectPane3" hidden><h3>合并项目包</h3><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small></div>
+          <div id="projectPane4" hidden><h3>追加 JAXA</h3><section id="alosDrop" style="border:1px dashed currentColor;border-radius:12px;padding:12px"><strong>批量追加 JAXA ALOS · 实验</strong><p>将多个景文件夹一起拖到这里，或选择父目录递归扫描。</p><label>选择文件夹<input id="alosFolder" type="file" webkitdirectory multiple></label><label>添加 ZIP<input id="alosZip" type="file" multiple accept=".zip"></label><details><summary>文件要求与对齐说明</summary><small>先打开带网格的项目。每景需 ORI 的 HDR 和 01–04 TIFF，ZIP 每包一景。同日同轨请一起勾选。按项目范围裁剪拼接，仅地理对齐，缺口透明。文件仅在本机读取，请保留原件。</small></details><div id="alosRows" style="max-height:26vh;overflow:auto;overflow-wrap:anywhere"></div><p id="alosStatus" role="status" style="max-height:16vh;overflow:auto;overflow-wrap:anywhere"></p><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><button type="button" id="alosClear">清空列表</button> </section></div>
+        </div>
+      </div>
+      <div class="note" id="packNote" role="status" hidden></div>`,
     "导出项目包",
     () => {
+      if (page===1) return openRecent();
+      if (page===2) return run(()=>importFiles(files),"已导入");
+      if (page===3) return run(()=>mergePacks([...picker.files]),"已合并");
+      if (page===4) return reviewAlos();
       const input=$("packName");
       let filename;
       try { filename=packFilename(input.value); }
@@ -871,10 +892,43 @@ async function project() {
   }
   level.onchange=ai.onchange=$('packRGB').onchange=estimate;
   estimate();
-  const files=$("files"), reopen=$("reopen"), recent=$("recent");
-  reopen.disabled=true;
+  const files=$("files"), recent=$("recent"), picker=$("mergePacksInput");
+  const buttons=[...$("projectMenu").children], primary=$("ok");
+  const actions=["导出项目包","打开选中项目","导入","合并项目包","读取并核对"];
+  let page=0, busy=false, openRecent=null;
+  function syncAction(){
+    if(busy || !primary.isConnected) return;
+    primary.textContent=actions[page];
+    primary.disabled=[false,!openRecent,!files.files.length,!picker.files.length,!alosCount][page];
+  }
+  function selectPage(index){
+    if(busy) return;
+    page=index;
+    buttons.forEach((button,i)=>{
+      button.setAttribute("aria-pressed",String(i===page));
+      $(button.getAttribute("aria-controls")).hidden=i!==page;
+    });
+    $("projectBody").scrollTop=0;
+    msg.hidden=$("taskNote").hidden=$("done").hidden=true;
+    $("dismiss").hidden=false;
+    $("dismiss").textContent="关闭";
+    primary.classList.add("pri");
+    syncAction();
+  }
+  buttons.forEach((button,i)=>button.onclick=()=>selectPage(i));
+  for(const field of [files,picker,recent]){
+    field.onchange=()=>selectPage(page);
+  }
+  let alosCount=0;
+  const reviewAlos=bindAlosPicker(run,count=>{
+    alosCount=count;
+    if(page===4) syncAction();
+  });
+  selectPage(0);
   async function run(fn,verb) {
     if($("ok").disabled) return;
+    busy=true;
+    msg.hidden=false;
     const task=dialogTask({locked:!!verb,freeze:true});
     rev++;
     msg.textContent="处理中…";
@@ -900,25 +954,21 @@ async function project() {
       msg.textContent=error.message;
       if(verb){
         task.finish("操作失败，请重新选择文件或项目",null,true);
-        $("ok").textContent="导出项目包";
-        files.value="";
+        primary.textContent=actions[page];
       } else task.fail(error);
     } finally {
-      if(task.active()) reopen.disabled=!recent.options.length;
+      busy=false;
+      if(task.active() && verb){
+        if(page===2 || page===3) [files,picker][page-2].value="";
+        syncAction();
+        estimate();
+      }
     }
   }
-  bindAlosPicker(run);
-  const picker=$("mergePacksInput");
-  picker.onchange=()=>{
-    const chosen=[...picker.files];
-    picker.value="";
-    if(chosen.length) run(()=>mergePacks(chosen),"已合并");
-  };
-  files.onchange=()=>{ if(files.files.length) run(()=>importFiles(files),"已导入"); };
   const state=$("listState"), retry=$("retryList");
   retry.onclick=readList;
   await persist();
-  await readList();
+  if(msg.isConnected && $("dlg").open) await readList();
   async function readList(){
     state.textContent="正在读取项目…";
     retry.hidden=true;
@@ -937,12 +987,12 @@ async function project() {
     .forEach((p, i) =>
       $("recent").add(new Option(p.title + " · " + p.frames.length + " 张", i)),
     );
-  reopen.disabled=!rows.length || $("ok").disabled;
-  reopen.onclick=()=>run(async()=>{
+  openRecent=!rows.length ? null : ()=>run(async()=>{
     const p=rows[+recent.value];
     await switchProject(p);
     return {title:p.title,count:p.frames.length};
   },"已打开");
+  if(page===1) syncAction();
   }
 }
 async function boot() {
