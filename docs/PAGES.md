@@ -13,6 +13,7 @@
 
 - **匀色**。核对 `js/balance.js`、`js/balance-worker.js` 和 `js/balance-gpu.js`。能用 CPU 完成处理不能证明 GPU 路径已加载。
 - **哨兵高清**。除推理 Worker 外，检查 `js/hd-png-worker.js`。后台编码不可用时可回退同步编码。
+- **JAXA ALOS 本地追加**。核对 `js/alos-worker.js` 与 `js/projects.js` 随静态站点发布。该入口处理本地 ORI 文件，不依赖 JAXA 在线目录 API；实景对齐与归档往返见 [QA](QA.md)。
 - **Landsat**。静态清单包含 `models/landsat.json`，还需发布其引用的三个 ONNX 文件。核对[模型清单](../models/landsat.json)中的文件名和摘要。外壳缓存成功并不代表权重已下载。
 
 ## 页面仍显示旧版

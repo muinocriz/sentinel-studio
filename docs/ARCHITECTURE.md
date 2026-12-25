@@ -2,6 +2,14 @@
 
 [算法、阈值与示例](ALGORITHMS.md) · 每月优选在 js/catalog.js 处理，实际覆盖率由 js/tiles.js 在拼接时判断。
 
+## 0.124.0 · 区域命名与归档
+
+`catalog.js` 管理自定义区域名称输入及查询配置；`batch.js` 载入时恢复名称；`projects.js` 负责重命名、保存快照及归档文件名同步。`project.json` 的 `title` 和 `config.title` 保存名称，读包以包内 `title` 为准。名称只修改显示/归档元数据，不重投影或重新下载。
+
+## 0.122.1 · 查询月份初始化
+
+查询和补充影像的月份表单每次打开初始化为空，按当次日期区间解析，避免上次筛选残留。
+
 ## 0.123.0 · ALOS 文件夹批量追加
 
 projects.js 按目录和产品分组并管理勾选。alos-worker.js 逐景读取 File 数组或解压 ZIP，汇入原地理定位与拼接流程。
@@ -38,19 +46,21 @@ js/ranges.js 复用 studioOSM.grid() 与项目 design，在单图 SVG 图层上�
 
 原有缓存依赖固定基准帧。现在按影像复用 RGB 与分类样本，本机项目按模式恢复未乘强度的映射表、基准帧和开关。
 
-## 当前实现 · 0.99.0
+## 当前实现 · 0.124.0
 
 | 入口 | 职责 |
 |---|---|
 | index.html、sw.js | 页面、主题、版本号与子路径静态缓存 |
 | js/landsat.js、pan.js | Landsat 过境、临时签名、质量分类、反射率预览以及本地 B8 锐化 |
 | js/catalog.js、map.js、cdse.js、根目录 cdse-callback.html | 网格与预设、目录分页、地图回填、授权回调和原产品下载 |
+| js/alos-worker.js、projects.js | 本地 ALOS ORI 景目录/ZIP 识别、网格裁剪与拼接、B4 保存及追加事务 |
 | js/batch.js、tiles.js、tile-worker.js | 过境队列、COG Range 调度、拼接、SCL 窗口缓存及质量统计 |
 | js/spectral.js、balance.js、balance-worker.js、balance-gpu.js | 原始波段读取、NDVI、匀色和处理弹窗 |
 | js/hd.js、hd-region.js、hd-raster.js、hd-png.js、hd-worker.js、hd-png-worker.js | 会话、选区与资源估算、条带读写、无 DOM 原生流 PNG 编码和 WebGPU 推理 |
 | tools/export_sen2sr.py、models/ | 离线转换脚本和部署用 ONNX，浏览器无需 Python |
 | js/ai-versions.js、viewport.js | AI 本机版本、叠加、对照窗口、平移缩放及旋转 |
 | js/studio.js、review.js、projects.js、project-zip.js、project-assets.js、archive-worker.js | 工作台、复核、项目恢复、ZIP 交换及离线程校验压缩 |
+| js/distance.js、ranges.js | 米制网格测距与范围 SVG、编辑及只读叠加 |
 | js/framing.js、osm.js | 单幅归一化选区、现况路网与地标投影及合成 |
 | js/art.js、video.js | 图文、分屏、画布合成和视频编码 |
 
@@ -59,7 +69,7 @@ js/ranges.js 复用 studioOSM.grid() 与项目 design，在单图 SVG 图层上�
 ## 持久化边界
 
 - IndexedDB 的 projects 表存项目快照，cache 表存展示帧及拆分的 `ai-v2` 元数据与 `ai-blob-v2` 图像记录（读取兼容旧 `ai-v1` 原件）。AI 结果通过项目、帧键、过境和网格隔离，区域及模型摘要用于识别重复结果。
-- 实际 ZIP 采用 STORE，含 `project.json` 和 `frames/YYYYMMDD[_序号].jpg` 或 `.png`。导出 schemaVersion 为 3，附加文件位于 data/，兼容 v2 及 v1 的 `frames/<序号>.img`，校验值写入各帧的 sha256 字段。导入仅接受支持的版本。独立 manifest、CSV、OPFS、分卷及未来格式只读打开属于需求目标。
+- 实际 ZIP 采用 STORE，含 `project.json` 和 `frames/YYYYMMDD[_序号].jpg` 或 `.png`。导出 `schemaVersion` 通常为 3，实际含 `nir/` B4 或 `corrected/` 校色 PNG 时为 4。分级附加文件位于 `data/`，兼容 v2 及 v1 的 `frames/<序号>.img`，校验值写入各帧及附加载荷的 `sha256` 字段。v4 的 B4 通过 `nirFile` 关联帧，校色 PNG 通过 `corrected` 清单关联模式与帧；导入校验副本，恢复原片与 LUT 而非替换原片。导入仅接受支持的版本。独立 manifest、CSV、OPFS、分卷及未来格式只读打开属于需求目标。
 - SCL 使用单独的 IndexedDB。应用外壳和默认模型分别使用 Cache Storage。会话关闭后释放高清 Worker，匀色开关和当前映射随项目保存，计算参数可跨会话复用。详细容量和有效期见 [DATA](DATA.md)。
 
 ## 取图调度
@@ -81,7 +91,7 @@ js/ranges.js 复用 studioOSM.grid() 与项目 design，在单图 SVG 图层上�
 | 创作 | 作品快照、有效帧 | 共用预览与导出裁剪。缺失项显式提示，不静默改日期 |
 | 高清 | 网格、原始波段、模型版本 | 仅新增派生成果；设备丢失可重试。详情见需求 6.2 |
 
-用户主动查询、加载地图、取图、处理影像或授权下载时可能请求外部服务。普通选片与排版不依赖后台联网。模型预检失败不应补取四波段，项目切换与 AI 版本管理不能覆盖原始素材。
+用户主动查询、加载地图、取图、处理影像或授权下载时可能请求外部服务。普通选片与排版不依赖后台联网。模型预检失败不应补取四波段，0.119.1 起共享 WebGPU Worker 关闭图捕获（仍保留图优化），项目切换与 AI 版本管理不能覆盖原始素材。
 
 ## OSM 请求调度与超时处理
 
