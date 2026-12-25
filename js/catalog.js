@@ -182,7 +182,8 @@ function area(supplement=false) {
     if (!ev.target.closest("#hits,#batch,#loadMode")) invalidate();
   };
   coords(null, draft.values);
-  $("months").value = draft.months?.join(",") || "";
+  // Dates reset on open. Do not carry a hidden month filter into the new range.
+  $("months").value = "";
   $("interval").value = draft.interval || 0;
   $("sampling").selectedIndex = draft.monthly ? 1 : 0;
   preserved = draft.grid;
@@ -381,7 +382,9 @@ async function search() {
       }
       start=next;
     }
-    if(!windows.length) throw Error("无可检索月份，请检查月份与日期范围（1982 年起）");
+    if(!windows.length) throw Error(end < Date.parse("1982-01-01T00:00:00+08:00")
+      ? "无可检索月份，目录从 1982 年开始"
+      : `所选月份（${months.join("、")}）与可检索日期范围无交集，请调整日期或清空月份`);
     let completed=0,count=0,currentMonth="";
     let nextWindow=0;
     for(const source of sources) source.months=new Map(
