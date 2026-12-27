@@ -102,32 +102,38 @@ async function run({files,grid:g,width,minimum}){
       const key=scene.date+'_'+id.slice(0,-4);
       if(!groups.has(key)){
         if((groups.size+1)*w*h*4>320*1024**2)throw Error('批量过大，请分批导入');
-        groups.set(key,{date:scene.date,ids:[],pixels:new Uint8ClampedArray(w*h*4)});
+        groups.set(key,{date:scene.date,ids:[],sources:[],pixels:new Uint8ClampedArray(w*h*4)});
       }
       const group=groups.get(key),p=scene.pixels,q=group.pixels;
       if(group.ids.includes(id)){errors.push(file.name+' · 重复景');continue;}
       group.ids.push(id);
+      group.sources.push(i);
       for(let j=0;j<p.length;j+=4)if(!q[j+3]&&p[j+3]&&(p[j]||p[j+1]||p[j+2]))q.set(p.subarray(j,j+4),j);
     }catch(e){errors.push(file.name+' · '+e.message);}
   }
   const list=[];
   for(const group of groups.values()){
-    const {date,ids,pixels}=group;
-    let count=0;
-    const nir=new Uint8Array(w*h);
-    for(let i=0;i<w*h;i++)if(pixels[i*4+3]){
-      nir[i]=pixels[i*4+3];pixels[i*4+3]=255;count++;
+    const {date,ids,pixels,sources}=group;
+    try{
+      let count=0;
+      const nir=new Uint8Array(w*h);
+      for(let i=0;i<w*h;i++)if(pixels[i*4+3]){
+        nir[i]=pixels[i*4+3];pixels[i*4+3]=255;count++;
+      }
+      const coverage=count*100/(w*h);
+      if(!count||coverage<minimum){errors.push(date+' · '+ids.join(' + ')+' 有效覆盖 '+coverage.toFixed(2)+'% 低于 '+minimum+'%');continue;}
+      stretch(pixels,count);
+      const canvas=new OffscreenCanvas(w,h);
+      canvas.getContext('2d').putImageData(new ImageData(pixels,w,h),0,0);
+      const blob=await canvas.convertToBlob({type:'image/png'});
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ids.join('+')));
+      const key=Array.from(new Uint8Array(digest).slice(0,10),x=>x.toString(16).padStart(2,'0')).join('');
+      list.push({sources,id:'ALOS_'+key,tiles:ids.join(' + '),itemIds:ids,date,coverage,blob,nir:new Blob([nir]),w,h});
+    }catch(error){
+      errors.push(date+' · '+ids.join(' + ')+' · '+error.message);
+    }finally{
+      group.pixels=null;
     }
-    const coverage=count*100/(w*h);
-    if(!count||coverage<minimum){errors.push(date+' 有效覆盖 '+coverage.toFixed(2)+'% 低于 '+minimum+'%');continue;}
-    stretch(pixels,count);
-    const canvas=new OffscreenCanvas(w,h);
-    canvas.getContext('2d').putImageData(new ImageData(pixels,w,h),0,0);
-    const blob=await canvas.convertToBlob({type:'image/png'});
-    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ids.join('+')));
-    const key=Array.from(new Uint8Array(digest).slice(0,10),x=>x.toString(16).padStart(2,'0')).join('');
-    list.push({id:'ALOS_'+key,tiles:ids.join(' + '),itemIds:ids,date,coverage,blob,nir:new Blob([nir]),w,h});
-    group.pixels=null;
   }
   postMessage({list,errors});
 }

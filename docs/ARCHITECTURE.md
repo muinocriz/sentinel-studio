@@ -2,6 +2,10 @@
 
 [算法、阈值与示例](ALGORITHMS.md) · 每月优选在 js/catalog.js 处理，实际覆盖率由 js/tiles.js 在拼接时判断。
 
+## 0.125.0 · JAXA 部分追加
+
+alos-worker.js 逐拼接组隔离编码错误，返回影像及输入序号。projects.js 逐帧解码、去重并暂存结果，确认后复用 appendValidated 写入。成功后按源序号取消已处理项的勾选。
+
 ## 0.124.0 · 区域命名与归档
 
 `catalog.js` 管理自定义区域名称输入及查询配置；`batch.js` 载入时恢复名称；`projects.js` 负责重命名、保存快照及归档文件名同步。`project.json` 的 `title` 和 `config.title` 保存名称，读包以包内 `title` 为准。名称只修改显示/归档元数据，不重投影或重新下载。

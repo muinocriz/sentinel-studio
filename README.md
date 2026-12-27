@@ -1,8 +1,12 @@
 # Sentinel Studio · 遥感历史图像工坊
 
-**v0.124.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
+**v0.125.0** · [在线工作台](https://muinocriz.github.io/sentinel-studio/) · [更新日志](CHANGELOG.md) · [常见问题](docs/ISSUES.md)
 
 在桌面浏览器检索历史卫星图、复核多云帧、制作对比图与延时视频。纯静态站点，无需部署后端，无构建步骤。建议使用新版 Chrome 或 Edge。
+
+## 0.125.0 · JAXA 部分追加
+
+项目 → 追加 JAXA → 读取并核对。部分失败时可选「仅追加成功的」，保存后点「处理失败项」继续调整。可追加数量按拼接后的新影像统计。
 
 ## 0.124.0 · 自定义区域命名
 

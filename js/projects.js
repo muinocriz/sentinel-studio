@@ -617,12 +617,77 @@ function bindAlosPicker(run,onChange){
   };
   if(!('webkitdirectory' in folder))folder.parentElement.hidden=true;
   clear.onclick=()=>{queue.length=0;rows.replaceChildren();update()};
-  $('dlg').addEventListener('close',()=>{queue.length=0;rows.replaceChildren()},{once:true});
-  const review=()=>run(()=>importAlos(queue.filter(r=>r.box.checked).map(r=>r.source)),'已追加');
+  $('dlg').addEventListener('close',()=>{pending=null;queue.length=0;rows.replaceChildren()},{once:true});
+  const panel=$('alosReview'), back=$('alosBack'), details=$('alosDetails');
+  let pending=null, saved=false;
+  function section(title,lines,open){
+    if(!lines.length)return;
+    const block=document.createElement('details'), label=document.createElement('summary');
+    label.textContent=title+'（'+lines.length+'）';
+    block.open=open;
+    block.append(label);
+    for(const line of lines){
+      const p=document.createElement('p');
+      p.textContent=line;
+      block.append(p);
+    }
+    details.append(block);
+  }
+  function showResult(){
+    const {incoming,errors,duplicates,minimum}=pending;
+    const n=incoming.list.length;
+    zone.hidden=true;
+    panel.hidden=false;
+    $('alosSummary').textContent=(saved?'已保存至本机 · 已追加 ':'可追加 ')+n+' 张 · 已有 '+duplicates.length+' 张 · 失败 '+errors.length+' 项';
+    details.replaceChildren();
+    section((saved?'已追加':'通过核对')+' · 最低覆盖率 '+minimum+'%',
+      incoming.list.map(f=>f.date+' · '+f.coverage.toFixed(2)+'% · '+f.tiles),!saved);
+    section('失败原因',errors,true);
+    section('项目已有 · 保留原图和标记',duplicates,false);
+    if(!saved){
+      const hint=document.createElement('p');
+      hint.textContent=n?'确认后追加到「'+document.querySelector("h1").textContent+'」，保留已有影像和标记。':'没有可追加的新影像，请返回调整文件或覆盖率。';
+      details.append(hint);
+    }
+    back.hidden=saved&&!errors.length;
+    back.textContent=saved?'处理失败项':'返回调整';
+    onChange(saved||n,saved?'完成':(errors.length?'仅追加成功的':'确认追加')+'（'+n+' 张）');
+    $('projectBody').scrollTop=0;
+    $('alosSummary').focus();
+  }
+  back.onclick=()=>{
+    pending=null;
+    saved=false;
+    panel.hidden=true;
+    zone.hidden=false;
+    details.replaceChildren();
+    $('packNote').hidden=$('taskNote').hidden=true;
+    update();
+    $('alosZip').focus();
+  };
+  const review=()=>{
+    if(saved)return closeDlg();
+    return run(async()=>{
+      if(!pending){
+        const selected=queue.filter(r=>r.box.checked);
+        const result=await importAlos(selected.map(r=>r.source));
+        if(!result)return null;
+        pending={...result,selected,projectId:pid,base:current};
+      }else{
+        if(pid!==pending.projectId||current!==pending.base)
+          throw Error('当前项目已变更，请返回调整并重新核对');
+        const result=await appendValidated(null,pending.incoming,current,[],true);
+        if(!result)return null;
+        saved=true;
+        pending.selected.forEach((row,i)=>{row.box.checked=!pending.handled.has(i)});
+      }
+      return {alosPanel:showResult,saved};
+    },'已追加');
+  };
   zone.ondragover=e=>e.preventDefault();
   zone.ondrop=async e=>{
     e.preventDefault();
-    if(scanning||$('projectMenu').firstElementChild.disabled)return;
+    if(zone.hidden||scanning||$('projectMenu').firstElementChild.disabled)return;
     const roots=Array.from(e.dataTransfer.items,item=>item.webkitGetAsEntry?.());
     if(!roots.length||roots.some(r=>!r)){
       note.textContent='无法读取拖入目录，请选择父目录或 ZIP';return;
@@ -704,15 +769,36 @@ async function importAlos(files){
   }
   if(!result)return null;
   const {list,errors}=result;
-  if(errors.length)$('alosStatus').textContent='跳过 '+errors.length+' 项 · '+errors.join('；');
-  const detail=errors.slice(0,5).join('；');
-  if(!list.length)throw Error(detail||'没有可用影像');
-  if(errors.length&&!confirm('跳过 '+errors.length+' 项：'+detail+'。继续检查其余影像？'))return null;
-  const incoming={state:{},extras:new Map(),list:[],report:'ALOS 最低覆盖 '+Math.min(...list.map(f=>f.coverage)).toFixed(2)+'% · 跳过 '+errors.length+' 项 · '};
-  const known=new Set(frames.filter(isAlos).map(f=>f.itemIds?.slice().sort().join('+')).filter(Boolean));
-  for(const f of list)if(!known.has(f.itemIds.slice().sort().join('+')))incoming.list.push({...await localFrame(f.blob,f),nir:f.nir});
-  incoming.report+='已有相同源景组合 '+(list.length-incoming.list.length)+' 张 · ';
-  return appendValidated(null,incoming,current,[]);
+  let stopped=false;
+  stopButton.hidden=stopButton.disabled=false;
+  stopButton.onclick=()=>{stopped=true;stopButton.disabled=true};
+  try{
+    const incoming={state:{},extras:new Map(),list:[]};
+    const known=new Set(frames.filter(isAlos).map(f=>f.itemIds?.slice().sort().join('+')).filter(Boolean));
+    const existing=new Map(frames.map(f=>[f.id,f.date]));
+    const duplicates=[],handled=new Set();
+    for(const [index,f] of list.entries()){
+      if(stopped)return null;
+      $('alosStatus').textContent='核对影像 '+(index+1)+' / '+list.length;
+      try{
+        if(existing.has(f.id)&&existing.get(f.id)!==f.date)throw Error('影像 ID 与已有日期冲突');
+        if(existing.has(f.id)||known.has(f.itemIds.slice().sort().join('+'))){
+          duplicates.push(f.date+' · '+f.tiles);
+        }else{
+          const frame=await localFrame(f.blob,f);
+          incoming.list.push({...frame,nir:f.nir});
+        }
+        for(const i of f.sources)handled.add(i);
+      }catch(error){
+        errors.push(f.date+' · '+f.tiles+' · '+error.message);
+      }
+    }
+    return stopped?null:{incoming,errors,duplicates,handled,minimum};
+  }finally{
+    stopButton.hidden=true;
+    stopButton.onclick=null;
+    if(stopped)$('alosStatus').textContent='已停止核对 · 已保留列表';
+  }
 }
 async function mergePacks(files) {
   if(files.length<1 || files.length>2 || files.some(f=>!/[.]zip$/i.test(f.name)))
@@ -728,7 +814,7 @@ async function mergePacks(files) {
     throw Error("无法合并，请核对两个项目的取景网格、下载宽度、云量统计和存储格式。无网格的本地素材不支持合并。");
   return appendValidated(first,incoming,base,files);
 }
-async function appendValidated(first,incoming,base,files){
+async function appendValidated(first,incoming,base,files,reviewed=false){
   const pair=!!first;
   const state=first?.state || snapshot();
   const prior=first?.list || frames.map((f,i)=>({...f,off:off.has(i),star:fav.has(i)}));
@@ -751,7 +837,7 @@ async function appendValidated(first,incoming,base,files){
   if(!pair && !fresh) return {title,count,summary,saved:!frames.some(f=>f.temporary)};
   const limit=list.reduce((n,f)=>n+f.blob.size,0)>packLimit || count>2000;
   const target=pair ? "另建项目，以 "+files[0].name+" 为准" : "追加到「"+title+"」";
-  if(!confirm(target+"，重复影像保留原图和标记。\n"+summary+
+  if((!reviewed||limit)&&!confirm(target+"，重复影像保留原图和标记。\n"+summary+
     (limit?"\n合并后超出单包导出或重新导入限制，请保留原包。":"")+"\n确认合并？")) return null;
   await protectProject();
   if(!pair && frames.some(f=>f.temporary)) throw Error("当前项目仍有临时影像，请保存后再合并");
@@ -866,7 +952,7 @@ async function project() {
           <div id="projectPane1" hidden><h3>最近项目</h3><label>最近项目<select id="recent"></select></label><small role="status" id="listState">正在读取项目…</small><button hidden id="retryList">重新读取</button></div>
           <div id="projectPane2" hidden><h3>导入项目或图片</h3><label>导入工程包或带日期的 JPG、PNG、RGB TIFF<input type="file" id="files" multiple accept=".zip,.jpg,.jpeg,.png,.tif,.tiff"></label><p>本地图片需取景一致，文件名含 YYYYMMDD。仅载入展示画面。</p></div>
           <div id="projectPane3" hidden><h3>合并项目包</h3><label>合并项目包<input type="file" id="mergePacksInput" multiple accept=".zip"></label><small>选一个包追加到当前项目，选两个包另建项目。重复影像保留当前项目或首包版本。仅支持相同网格与取图设置。</small></div>
-          <div id="projectPane4" hidden><h3>追加 JAXA</h3><section id="alosDrop" style="border:1px dashed currentColor;border-radius:12px;padding:12px"><strong>批量追加 JAXA ALOS · 实验</strong><p>将多个景文件夹一起拖到这里，或选择父目录递归扫描。</p><label>选择文件夹<input id="alosFolder" type="file" webkitdirectory multiple></label><label>添加 ZIP<input id="alosZip" type="file" multiple accept=".zip"></label><details><summary>文件要求与对齐说明</summary><small>先打开带网格的项目。每景需 ORI 的 HDR 和 01–04 TIFF，ZIP 每包一景。同日同轨请一起勾选。按项目范围裁剪拼接，仅地理对齐，缺口透明。文件仅在本机读取，请保留原件。</small></details><div id="alosRows" style="max-height:26vh;overflow:auto;overflow-wrap:anywhere"></div><p id="alosStatus" role="status" style="max-height:16vh;overflow:auto;overflow-wrap:anywhere"></p><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><button type="button" id="alosClear">清空列表</button> </section></div>
+          <div id="projectPane4" hidden><h3>追加 JAXA</h3><section id="alosDrop" style="border:1px dashed currentColor;border-radius:12px;padding:12px"><strong>批量追加 JAXA ALOS · 实验</strong><p>将多个景文件夹一起拖到这里，或选择父目录递归扫描。</p><label>选择文件夹<input id="alosFolder" type="file" webkitdirectory multiple></label><label>添加 ZIP<input id="alosZip" type="file" multiple accept=".zip"></label><details><summary>文件要求与对齐说明</summary><small>先打开带网格的项目。每景需 ORI 的 HDR 和 01–04 TIFF，ZIP 每包一景。同日同轨请一起勾选。按项目范围裁剪拼接，仅地理对齐，缺口透明。文件仅在本机读取，请保留原件。</small></details><div id="alosRows" style="max-height:26vh;overflow:auto;overflow-wrap:anywhere"></div><p id="alosStatus" role="status" style="max-height:16vh;overflow:auto;overflow-wrap:anywhere"></p><label>最低有效覆盖率 (%)<input id="alosMin" type="number" value="98" min="0" max="100" step="1"></label><button id="stopAlos" hidden>停止读取</button><button type="button" id="alosClear">清空列表</button> </section><section id="alosReview" hidden style="overflow-wrap:anywhere"><h3 id="alosSummary" role="status" tabindex="-1"></h3><div id="alosDetails"></div><button type="button" id="alosBack">返回调整</button></section></div>
         </div>
       </div>
       <div class="note" id="packNote" role="status" hidden></div>`,
@@ -965,7 +1051,8 @@ async function project() {
     field.onchange=()=>selectPage(page);
   }
   let alosCount=0;
-  const reviewAlos=bindAlosPicker(run,count=>{
+  const reviewAlos=bindAlosPicker(run,(count,label='读取并核对')=>{
+    actions[4]=label;
     alosCount=count;
     if(page===4) syncAction();
   });
@@ -980,6 +1067,17 @@ async function project() {
     try {
       const result=await fn(task.active);
       if(!task.active()) return;
+      if(result?.alosPanel){
+        task.finish("");
+        msg.hidden=true;
+        result.alosPanel();
+        if(result.saved){
+          openRecent=null;
+          recent.replaceChildren();
+          void readList();
+        }
+        return;
+      }
       if(verb && result===null){
         task.finish("已取消，原项目未更改");
         msg.textContent="可重新选择文件";
@@ -998,7 +1096,7 @@ async function project() {
     } catch(error) {
       msg.textContent=error.message;
       if(verb){
-        task.finish("操作失败，请重新选择文件或项目",null,true);
+        task.finish(page===4?"操作失败，已保留当前列表，可重试":"操作失败，请重新选择文件或项目",null,true);
         primary.textContent=actions[page];
       } else task.fail(error);
     } finally {
