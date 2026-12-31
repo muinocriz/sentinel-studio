@@ -681,7 +681,7 @@ function stillControls(){
   return `<div class="row" id="stillOptions">
     <label>画幅<select id="stillRatio"><option value="0">按排版比例</option>
     <option>3:4</option><option>9:16</option><option>16:9</option><option>2.35:1</option><option>4:3</option><option>1:1</option></select></label>
-    <label>分辨率<select id="stillTier"><option value="auto">自动 · 按最佳素材</option>
+    <label>分辨率<select id="stillTier"><option value="auto">自动 · 按取景内最清晰素材</option>
     <option value="original">原图尺寸 · 按展示帧</option>
     ${[720,1080,1440,2160,4320,6480].map(n=>'<option value="'+n+'">短边 '+n+' px</option>').join("")}
     <option value="custom">自定义短边</option></select></label>
@@ -695,7 +695,8 @@ function updateStillSize(){
   const tier=$("stillTier").value, short=$("stillShort");
   short.parentElement.style.display=tier==="custom"?"":"none";
   short.disabled=tier!=="custom" || !!videoProfile();
-  const [, , sw, sh]=framing.box();
+  const crop=framing.box();
+  const [, , sw, sh]=crop;
   const vertical=$("split")?.value==="v";
   const {cols,rows}=mode===2?collageGrid():{cols:mode===1&&!vertical?2:1,rows:mode===1&&vertical?2:1};
   const selected=status.indices?.length?status.indices:[now];
@@ -707,8 +708,11 @@ function updateStillSize(){
     h=grid.h/+land.dataset.pitch;
   } else if(grid && tier!=="original" && !status.dataset.original){
     for(const i of status.enhanced||[]){
-      for(const {roi} of AI.exportLayersFor(i,framing.box())){
-        const pitch=isLand(frames[i])?(roi.step||30)/(roi.scale||3):5;
+      const landsat=isLand(frames[i]);
+      for(const {roi} of AI.exportLayersFor(i,crop)){
+        const step=roi.step || (landsat ? 30 : 10);
+        const scale=roi.scale || (landsat ? 3 : 4);
+        const pitch=step/scale;
         if(grid.w/pitch>w){w=grid.w/pitch;h=grid.h/pitch;}
       }
     }
